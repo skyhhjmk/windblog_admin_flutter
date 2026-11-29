@@ -1276,6 +1276,22 @@ class AdminApiClient {
     return stepUpToken;
   }
 
+  Future<Map<String, dynamic>> getMofhCallbackInfo() async {
+    final res = await _get('/api/admin/mofh/callback-info');
+    final map = _map(jsonDecode(res.body));
+    return _map(map['data']);
+  }
+
+  Future<Map<String, dynamic>> testMofhConnection({String? domain}) async {
+    final res = await _post(
+      '/api/admin/mofh/test-connection',
+      body: {
+        if (domain != null && domain.trim().isNotEmpty) 'domain': domain.trim(),
+      },
+    );
+    return _map(jsonDecode(res.body));
+  }
+
   Future<List<Map<String, dynamic>>> listEmailChannels() async {
     final res = await _get('/api/admin/email-channels');
     final values = jsonDecode(res.body) as List<dynamic>;
@@ -3568,7 +3584,9 @@ class AdminApiClient {
 
     if (res.statusCode == 428 && responseMap['code'] == 'STEP_UP_REQUIRED') {
       onStepUpExpired?.call();
-      throw Exception('高风险操作授权已失效，请重新输入管理员密码');
+      throw StepUpRequiredException(
+        message.isNotEmpty ? message : '高风险操作授权已失效，请重新输入管理员密码',
+      );
     }
 
     final responseCode = responseMap['code']?.toString();
@@ -3756,6 +3774,13 @@ class InstallationRequiredException implements Exception {
 
 class UnauthorizedException implements Exception {
   UnauthorizedException(this.message);
+  final String message;
+  @override
+  String toString() => message;
+}
+
+class StepUpRequiredException implements Exception {
+  StepUpRequiredException(this.message);
   final String message;
   @override
   String toString() => message;

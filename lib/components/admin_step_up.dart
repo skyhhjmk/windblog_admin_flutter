@@ -18,15 +18,20 @@ class AdminStepUpAuthorization {
     BuildContext context,
     AdminApiClient api, {
     required String title,
+    bool forcePrompt = false,
   }) async {
     final bearerToken = api.token;
     if (bearerToken == null || bearerToken.isEmpty) return null;
-    final expiresAt = _expiresAt;
-    if (_bearerToken == bearerToken &&
-        _stepUpToken != null &&
-        expiresAt != null &&
-        DateTime.now().isBefore(expiresAt)) {
-      return _stepUpToken;
+    if (forcePrompt) {
+      clear();
+    } else {
+      final expiresAt = _expiresAt;
+      if (_bearerToken == bearerToken &&
+          _stepUpToken != null &&
+          expiresAt != null &&
+          DateTime.now().isBefore(expiresAt)) {
+        return _stepUpToken;
+      }
     }
 
     final rawPassword = await showDialog<String>(
@@ -58,6 +63,46 @@ class AdminStepUpAuthorization {
         );
       }
       return null;
+    }
+  }
+
+  /// Runs a potentially step-up protected action. If the server rejects an
+  /// expired or missing step-up token with [StepUpRequiredException], clears the
+  /// cached token, prompts the administrator for their password again, and
+  /// retries the action once.
+  static Future<({bool completed, T? value})> runWithStepUp<T>(
+    BuildContext context,
+    AdminApiClient api, {
+    required String title,
+    required bool proactivelyRequireStepUp,
+    required Future<T> Function(String? stepUpToken) action,
+  }) async {
+    String? stepUpToken;
+    if (proactivelyRequireStepUp) {
+      stepUpToken = await obtain(context, api, title: title);
+      if (stepUpToken == null) {
+        return (completed: false, value: null);
+      }
+    }
+    try {
+      final result = await action(stepUpToken);
+      return (completed: true, value: result);
+    } on StepUpRequiredException {
+      clear();
+      if (!context.mounted) {
+        return (completed: false, value: null);
+      }
+      final renewedToken = await obtain(
+        context,
+        api,
+        title: '$title（授权已过期，请重新输入管理员密码）',
+        forcePrompt: true,
+      );
+      if (renewedToken == null) {
+        return (completed: false, value: null);
+      }
+      final retryResult = await action(renewedToken);
+      return (completed: true, value: retryResult);
     }
   }
 }

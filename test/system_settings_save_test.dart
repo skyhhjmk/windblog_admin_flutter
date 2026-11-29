@@ -208,6 +208,161 @@ void main() {
       expect(find.text('基础设置'), findsOneWidget);
     },
   );
+
+  testWidgets(
+    'renders MOFH callback URL panel and re-prompts password when step-up expires',
+    (WidgetTester tester) async {
+      AdminStepUpAuthorization.clear();
+      final api = _MofhStepUpRetryApiStub();
+      final notifications = AdminNotificationController();
+      tester.view.physicalSize = const Size(1280, 1600);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        AdminStepUpAuthorization.clear();
+        notifications.clear();
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      await tester.pumpWidget(
+        MaterialApp(
+          localizationsDelegates: [
+            _SyncLocalizationsDelegate(_zh),
+            GlobalMaterialLocalizations.delegate,
+            GlobalWidgetsLocalizations.delegate,
+            GlobalCupertinoLocalizations.delegate,
+          ],
+          supportedLocales: const [Locale('en'), Locale('zh')],
+          locale: const Locale('zh'),
+          home: AdminNotificationHost(
+            api: api,
+            controller: notifications,
+            child: AdminShortcutHost(
+              child: Theme(
+                data: AdminTheme.build(),
+                child: Scaffold(
+                  body: SystemSettingsPage(api: api, onAuthError: () {}),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Callback URL panel is rendered for mofh_hosting
+      expect(find.text('MOFH API Callback 地址'), findsOneWidget);
+      expect(
+        find.text(
+          'https://blog.example.com/api/webhooks/mofh/callback?token=<callback_secret>',
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('复制回调地址'), findsOneWidget);
+      expect(find.text('测试 MOFH API 连通性'), findsOneWidget);
+
+      // Trigger save on critical mofh_hosting setting
+      final saveButton = find.text('保存配置').first;
+      await tester.ensureVisible(saveButton);
+      await tester.tap(saveButton);
+      await tester.pumpAndSettle();
+
+      // First step-up password prompt
+      expect(find.text('确认系统设置操作'), findsOneWidget);
+      await tester.enterText(find.byType(TextField).last, 'admin-pass-1');
+      await tester.tap(find.text('确认'));
+      await tester.pumpAndSettle();
+
+      // First attempt failed with StepUpRequiredException -> re-prompt must appear
+      expect(
+        find.text('确认系统设置操作（授权已过期，请重新输入管理员密码）'),
+        findsOneWidget,
+      );
+      await tester.enterText(find.byType(TextField).last, 'admin-pass-2');
+      await tester.tap(find.text('确认'));
+      await tester.pumpAndSettle();
+
+      expect(api.stepUpCalls, 2);
+      expect(api.updateCalls, 2);
+      expect(api.lastStepUpToken, 'fresh-token');
+      expect(find.text('保存成功'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 5));
+    },
+  );
+}
+
+class _MofhStepUpRetryApiStub extends AdminApiClient {
+  _MofhStepUpRetryApiStub() {
+    token = 'bearer-token';
+  }
+
+  int stepUpCalls = 0;
+  int updateCalls = 0;
+  String? lastStepUpToken;
+
+  SystemSetting get mofhSetting => SystemSetting(
+    id: 10,
+    configKey: 'mofh_hosting',
+    configValue: const <String, dynamic>{
+      'enabled': true,
+      'api_base_url': 'https://panel.myownfreehost.net',
+    },
+    configType: 'object',
+    groupName: 'hosting',
+    uiSchema: UISchema(
+      type: 'object',
+      fields: [
+        UISchemaField(key: 'enabled', label: '启用 MOFH', widget: 'switch'),
+        UISchemaField(
+          key: 'api_base_url',
+          label: 'MOFH API 基础地址',
+          widget: 'input',
+        ),
+      ],
+    ),
+    description: 'MyOwnFreeHost (MOFH) 免费主机 API 对接配置',
+    version: 1,
+    isFrozen: false,
+    settingLevel: 'CRITICAL',
+    requiresVerification: true,
+  );
+
+  @override
+  Future<List<SystemSetting>> listSystemSettings({String? group}) async {
+    return [mofhSetting];
+  }
+
+  @override
+  Future<Map<String, dynamic>> getMofhCallbackInfo() async {
+    return {
+      'callbackPath': '/api/webhooks/mofh/callback',
+      'callbackEndpoint': 'https://blog.example.com/api/webhooks/mofh/callback',
+      'callbackUrlTemplate':
+          'https://blog.example.com/api/webhooks/mofh/callback?token=<callback_secret>',
+      'callbackSecretConfigured': false,
+    };
+  }
+
+  @override
+  Future<String> issueAdminStepUp(String password) async {
+    stepUpCalls++;
+    return stepUpCalls == 1 ? 'expired-token' : 'fresh-token';
+  }
+
+  @override
+  Future<SystemSetting> updateSystemSetting(
+    String key,
+    dynamic value, {
+    String? reason,
+    String? stepUpToken,
+  }) async {
+    updateCalls++;
+    lastStepUpToken = stepUpToken;
+    if (stepUpToken == 'expired-token') {
+      throw StepUpRequiredException('高风险操作授权已失效，请重新输入管理员密码');
+    }
+    return mofhSetting;
+  }
 }
 
 class _SystemSettingsApiStub extends AdminApiClient {

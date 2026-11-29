@@ -19,6 +19,8 @@ class _SystemSettingsPageState extends State<SystemSettingsPage> {
   String? _error;
   List<SystemSetting> _settings = [];
   String? _selectedGroup;
+  Map<String, dynamic>? _mofhCallbackInfo;
+  bool _testingMofh = false;
 
   @override
   void initState() {
@@ -54,6 +56,9 @@ class _SystemSettingsPageState extends State<SystemSettingsPage> {
             }
           }
         });
+        if (list.any((s) => s.configKey == 'mofh_hosting')) {
+          _loadMofhCallbackInfo();
+        }
       }
     } on UnauthorizedException {
       widget.onAuthError();
@@ -467,6 +472,10 @@ class _SystemSettingsPageState extends State<SystemSettingsPage> {
               ),
             ),
           ],
+          if (setting.configKey == 'mofh_hosting') ...[
+            const SizedBox(height: 12),
+            _buildMofhCallbackPanel(),
+          ],
           if (setting.isFrozen) ...[
             const SizedBox(height: 12),
             Wrap(
@@ -667,15 +676,21 @@ class _SystemSettingsPageState extends State<SystemSettingsPage> {
   }
 
   Future<void> _saveSetting(String key, Map<String, dynamic> values) async {
-    final stepUpToken = await _stepUpTokenFor(key);
-    if (_requiresStepUp(key) && stepUpToken == null) return;
     try {
-      final updated = await widget.api.updateSystemSetting(
-        key,
-        values,
-        reason: '管理员在后台手动修改',
-        stepUpToken: stepUpToken,
+      final outcome = await AdminStepUpAuthorization.runWithStepUp<SystemSetting>(
+        context,
+        widget.api,
+        title: '确认系统设置操作',
+        proactivelyRequireStepUp: _requiresStepUp(key),
+        action: (stepUpToken) => widget.api.updateSystemSetting(
+          key,
+          values,
+          reason: '管理员在后台手动修改',
+          stepUpToken: stepUpToken,
+        ),
       );
+      if (!outcome.completed || outcome.value == null) return;
+      final updated = outcome.value!;
       if (mounted) {
         if (updated.isFrozen) {
           AdminFeedback.showSnackBar(
@@ -696,6 +711,8 @@ class _SystemSettingsPageState extends State<SystemSettingsPage> {
         }
         _load();
       }
+    } on UnauthorizedException {
+      widget.onAuthError();
     } catch (e) {
       if (mounted) {
         AdminFeedback.showSnackBar(
@@ -707,10 +724,16 @@ class _SystemSettingsPageState extends State<SystemSettingsPage> {
   }
 
   Future<void> _confirmSetting(String key) async {
-    final stepUpToken = await _stepUpTokenFor(key);
-    if (_requiresStepUp(key) && stepUpToken == null) return;
     try {
-      await widget.api.confirmSystemSetting(key, stepUpToken: stepUpToken);
+      final outcome = await AdminStepUpAuthorization.runWithStepUp<void>(
+        context,
+        widget.api,
+        title: '确认系统设置操作',
+        proactivelyRequireStepUp: _requiresStepUp(key),
+        action: (stepUpToken) =>
+            widget.api.confirmSystemSetting(key, stepUpToken: stepUpToken),
+      );
+      if (!outcome.completed) return;
       if (mounted) {
         AdminFeedback.showSnackBar(
           context,
@@ -721,6 +744,8 @@ class _SystemSettingsPageState extends State<SystemSettingsPage> {
         );
         _load();
       }
+    } on UnauthorizedException {
+      widget.onAuthError();
     } catch (e) {
       if (mounted) {
         AdminFeedback.showSnackBar(
@@ -732,10 +757,16 @@ class _SystemSettingsPageState extends State<SystemSettingsPage> {
   }
 
   Future<void> _rollbackSetting(String key) async {
-    final stepUpToken = await _stepUpTokenFor(key);
-    if (_requiresStepUp(key) && stepUpToken == null) return;
     try {
-      await widget.api.rollbackSystemSetting(key, stepUpToken: stepUpToken);
+      final outcome = await AdminStepUpAuthorization.runWithStepUp<void>(
+        context,
+        widget.api,
+        title: '确认系统设置操作',
+        proactivelyRequireStepUp: _requiresStepUp(key),
+        action: (stepUpToken) =>
+            widget.api.rollbackSystemSetting(key, stepUpToken: stepUpToken),
+      );
+      if (!outcome.completed) return;
       if (mounted) {
         AdminFeedback.showSnackBar(
           context,
@@ -746,6 +777,8 @@ class _SystemSettingsPageState extends State<SystemSettingsPage> {
         );
         _load();
       }
+    } on UnauthorizedException {
+      widget.onAuthError();
     } catch (e) {
       if (mounted) {
         AdminFeedback.showSnackBar(
@@ -756,15 +789,180 @@ class _SystemSettingsPageState extends State<SystemSettingsPage> {
     }
   }
 
-  Future<String?> _getStepUpToken() async {
-    return AdminStepUpAuthorization.obtain(
-      context,
-      widget.api,
-      title: '确认系统设置操作',
+  Future<void> _loadMofhCallbackInfo() async {
+    try {
+      final info = await widget.api.getMofhCallbackInfo();
+      if (mounted && info.isNotEmpty) {
+        setState(() => _mofhCallbackInfo = info);
+      }
+    } catch (_) {
+      // Fallback URL is derived locally from site_info or api.baseUrl.
+    }
+  }
+
+  String _resolveMofhCallbackEndpoint() {
+    final fromApi = _mofhCallbackInfo?['callbackEndpoint']?.toString().trim();
+    if (fromApi != null && fromApi.isNotEmpty) {
+      return fromApi;
+    }
+    String? baseUrl;
+    for (final s in _settings) {
+      if (s.configKey == 'site_info' && s.configValue is Map) {
+        final siteUrl = (s.configValue as Map)['site_url']?.toString().trim();
+        if (siteUrl != null && siteUrl.isNotEmpty) {
+          baseUrl = siteUrl;
+          break;
+        }
+      }
+    }
+    baseUrl ??= widget.api.baseUrl;
+    while (baseUrl!.endsWith('/')) {
+      baseUrl = baseUrl.substring(0, baseUrl.length - 1);
+    }
+    return '$baseUrl/api/webhooks/mofh/callback';
+  }
+
+  Widget _buildMofhCallbackPanel() {
+    final endpoint = _resolveMofhCallbackEndpoint();
+    final template =
+        _mofhCallbackInfo?['callbackUrlTemplate']?.toString().trim();
+    final displayTemplate = (template != null && template.isNotEmpty)
+        ? template
+        : '$endpoint?token=<callback_secret>';
+    final secretConfigured =
+        _mofhCallbackInfo?['callbackSecretConfigured'] == true;
+
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Theme.of(context).colorScheme.surfaceContainerLowest,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: Theme.of(context).colorScheme.outlineVariant),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.webhook_outlined, size: 18),
+              const SizedBox(width: 8),
+              Text(
+                'MOFH API Callback 地址',
+                style: Theme.of(context)
+                    .textTheme
+                    .titleSmall
+                    ?.copyWith(fontWeight: FontWeight.bold),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            '请在 MyOwnFreeHost Reseller Panel -> API Settings -> Callback URL 中填入以下地址，并将 <callback_secret> 替换为您在上方设置的 Webhook 回调密钥（支持 POST/GET 或请求头 X-Mofh-Callback-Token）：',
+            style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
+          ),
+          const SizedBox(height: 8),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            decoration: BoxDecoration(
+              color: Theme.of(context).colorScheme.surface,
+              borderRadius: BorderRadius.circular(6),
+              border: Border.all(
+                color: Theme.of(context).colorScheme.outlineVariant,
+              ),
+            ),
+            child: SelectableText(
+              displayTemplate,
+              style: const TextStyle(fontFamily: 'monospace', fontSize: 12.5),
+            ),
+          ),
+          if (!secretConfigured) ...[
+            const SizedBox(height: 6),
+            Text(
+              '提示：当前尚未配置或尚未保存 callback_secret，回调接口会拒绝未携带有效密钥的请求。',
+              style: TextStyle(fontSize: 11.5, color: Colors.orange.shade800),
+            ),
+          ],
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              OutlinedButton.icon(
+                onPressed: () async {
+                  await Clipboard.setData(ClipboardData(text: displayTemplate));
+                  if (mounted) {
+                    AdminFeedback.showSnackBar(
+                      context,
+                      const SnackBar(content: Text('已复制回调地址模板')),
+                    );
+                  }
+                },
+                icon: const Icon(Icons.copy, size: 16),
+                label: const Text('复制回调地址'),
+              ),
+              OutlinedButton.icon(
+                onPressed: () async {
+                  await Clipboard.setData(ClipboardData(text: endpoint));
+                  if (mounted) {
+                    AdminFeedback.showSnackBar(
+                      context,
+                      const SnackBar(content: Text('已复制基础回调地址')),
+                    );
+                  }
+                },
+                icon: const Icon(Icons.link, size: 16),
+                label: const Text('复制基础地址'),
+              ),
+              OutlinedButton.icon(
+                onPressed: _testingMofh
+                    ? null
+                    : () async {
+                        setState(() => _testingMofh = true);
+                        try {
+                          final res = await widget.api.testMofhConnection();
+                          final ok = res['success'] == true;
+                          final msg = res['message']?.toString() ??
+                              (ok ? '连通性测试成功' : '连通性测试失败');
+                          if (mounted) {
+                            AdminFeedback.showSnackBar(
+                              context,
+                              SnackBar(
+                                content: Text(msg),
+                                backgroundColor: ok ? Colors.green : Colors.red,
+                              ),
+                            );
+                          }
+                        } catch (e) {
+                          if (mounted) {
+                            AdminFeedback.showSnackBar(
+                              context,
+                              SnackBar(
+                                content: Text('连通性测试失败: $e'),
+                                backgroundColor: Colors.red,
+                              ),
+                            );
+                          }
+                        } finally {
+                          if (mounted) setState(() => _testingMofh = false);
+                        }
+                      },
+                icon: const Icon(Icons.network_ping, size: 16),
+                label: Text(_testingMofh ? '测试中...' : '测试 MOFH API 连通性'),
+              ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 
   bool _requiresStepUp(String key) {
+    for (final setting in _settings) {
+      if (setting.configKey == key && setting.isCritical) {
+        return true;
+      }
+    }
     final normalized = key.toLowerCase();
     return const [
       'secret',
@@ -779,13 +977,12 @@ class _SystemSettingsPageState extends State<SystemSettingsPage> {
       'database',
       'storage',
       'mail',
+      'mofh',
     ].any(normalized.contains);
   }
 
-  Future<String?> _stepUpTokenFor(String key) =>
-      _requiresStepUp(key) ? _getStepUpToken() : Future.value();
-
   String _getGroupLabel(String g) {
+    if (g == 'hosting') return '免费主机';
     return g;
   }
 }
