@@ -1,9 +1,14 @@
 part of 'package:windblog_admin_flutter/main.dart';
 
 class VaultUnlockPage extends StatefulWidget {
-  const VaultUnlockPage({required this.onUnlock, super.key});
+  const VaultUnlockPage({
+    required this.onUnlock,
+    this.onRememberChanged,
+    super.key,
+  });
 
   final Future<void> Function(String? password) onUnlock;
+  final ValueChanged<bool>? onRememberChanged;
 
   @override
   State<VaultUnlockPage> createState() => _VaultUnlockPageState();
@@ -14,6 +19,7 @@ class _VaultUnlockPageState extends State<VaultUnlockPage> {
   bool _busy = false;
   bool _systemEnabled = false;
   bool _systemAuthenticating = false;
+  bool _rememberUnlock = false;
 
   @override
   void initState() {
@@ -133,6 +139,21 @@ class _VaultUnlockPageState extends State<VaultUnlockPage> {
                   onSubmitted: (_) => _submit(),
                   decoration: const InputDecoration(labelText: '主密码'),
                 ),
+                const SizedBox(height: 8),
+                CheckboxListTile(
+                  value: _rememberUnlock,
+                  onChanged: _busy
+                      ? null
+                      : (value) {
+                          final next = value ?? false;
+                          setState(() => _rememberUnlock = next);
+                          widget.onRememberChanged?.call(next);
+                        },
+                  contentPadding: EdgeInsets.zero,
+                  controlAffinity: ListTileControlAffinity.leading,
+                  title: const Text('长期解锁（重启应用免输主密码）'),
+                  dense: true,
+                ),
                 if (_error != null) ...[
                   const SizedBox(height: 12),
                   Text(
@@ -175,6 +196,8 @@ class _InstanceManagerDialogState extends State<InstanceManagerDialog> {
   bool _systemAvailable = false;
   bool _systemEnabled = false;
   bool _systemBusy = false;
+  bool _persistentEnabled = false;
+  bool _persistentBusy = false;
 
   @override
   void initState() {
@@ -196,12 +219,14 @@ class _InstanceManagerDialogState extends State<InstanceManagerDialog> {
     final enabled = kIsWeb
         ? await InstanceVault.passkeyEnabled
         : await InstanceVault.systemUnlockEnabled;
+    final persistentEnabled = await InstanceVault.persistentUnlockEnabled;
     if (mounted) {
       setState(() {
         _selectedId = prefs.getString('admin_active_instance_id');
         _ready = true;
         _systemAvailable = available;
         _systemEnabled = enabled;
+        _persistentEnabled = persistentEnabled;
       });
     }
   }
@@ -263,6 +288,52 @@ class _InstanceManagerDialogState extends State<InstanceManagerDialog> {
       }
     } finally {
       if (mounted) setState(() => _systemBusy = false);
+    }
+  }
+
+  Future<void> _togglePersistentUnlock() async {
+    setState(() => _persistentBusy = true);
+    try {
+      if (_persistentEnabled) {
+        await InstanceVault.disablePersistentUnlock();
+      } else {
+        if (!await _ensureUnlocked()) return;
+        if (!mounted) return;
+        final confirmed = await showDialog<bool>(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: const Text('启用长期解锁'),
+            content: const Text(
+              '启用后，此设备会在安全存储中保留解锁密钥，重启应用时自动解锁实例库，无需每次输入主密码。仅建议在受信任的调试设备上使用。',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: const Text('取消'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: const Text('启用'),
+              ),
+            ],
+          ),
+        );
+        if (confirmed != true) return;
+        await InstanceVault.enablePersistentUnlock();
+      }
+      final enabled = await InstanceVault.persistentUnlockEnabled;
+      if (mounted) setState(() => _persistentEnabled = enabled);
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            duration: Duration(seconds: 6),
+            content: Text('安全存储不可用或实例库尚未解锁，请重试。'),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _persistentBusy = false);
     }
   }
 
@@ -402,7 +473,9 @@ class _InstanceManagerDialogState extends State<InstanceManagerDialog> {
         ],
         if (_systemAvailable || _systemEnabled)
           TextButton.icon(
-            onPressed: _systemBusy ? null : _toggleSystemUnlock,
+            onPressed: (_systemBusy || _persistentBusy)
+                ? null
+                : _toggleSystemUnlock,
             icon: const Icon(Icons.fingerprint),
             label: Text(
               kIsWeb
@@ -410,6 +483,15 @@ class _InstanceManagerDialogState extends State<InstanceManagerDialog> {
                   : (_systemEnabled ? '关闭系统解锁' : '启用系统解锁'),
             ),
           ),
+        TextButton.icon(
+          onPressed: (_systemBusy || _persistentBusy)
+              ? null
+              : _togglePersistentUnlock,
+          icon: Icon(
+            _persistentEnabled ? Icons.lock_open : Icons.vpn_key_outlined,
+          ),
+          label: Text(_persistentEnabled ? '关闭长期解锁' : '启用长期解锁'),
+        ),
         TextButton.icon(
           onPressed: _edit,
           icon: const Icon(Icons.add),

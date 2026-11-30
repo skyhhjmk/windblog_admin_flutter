@@ -1176,9 +1176,13 @@ class _AdminNotificationPanel extends StatelessWidget {
                               key: ValueKey<String>(item.id),
                               item: item,
                               onDismiss: () => controller.dismiss(item.id),
-                              onTap: item.reopen == null
-                                  ? null
-                                  : () => item.reopen!(context),
+                              onTap: item.reopen != null
+                                  ? () => item.reopen!(context)
+                                  : () => _showNotificationDetails(
+                                      context,
+                                      controller,
+                                      item,
+                                    ),
                             );
                           },
                           separatorBuilder: (_, _) => const SizedBox(height: 8),
@@ -1196,43 +1200,131 @@ class _AdminNotificationPanel extends StatelessWidget {
   }
 }
 
-class _AdminNotificationDetailsDialog extends StatelessWidget {
+Future<void> _showNotificationDetails(
+  BuildContext context,
+  AdminNotificationController controller,
+  AdminNotification item,
+) {
+  return showDialog<void>(
+    context: context,
+    builder: (_) => _AdminNotificationDetailsDialog(
+      controller: controller,
+      initialItem: item,
+      taskId: item.taskId,
+    ),
+  );
+}
+
+class _AdminNotificationDetailsDialog extends StatefulWidget {
   const _AdminNotificationDetailsDialog({
-    required this.taskId,
+    this.taskId,
+    this.initialItem,
     required this.controller,
   });
 
-  final String taskId;
+  final String? taskId;
+  final AdminNotification? initialItem;
   final AdminNotificationController controller;
+
+  @override
+  State<_AdminNotificationDetailsDialog> createState() =>
+      _AdminNotificationDetailsDialogState();
+}
+
+class _AdminNotificationDetailsDialogState
+    extends State<_AdminNotificationDetailsDialog> {
+  bool _copied = false;
+  Timer? _copiedResetTimer;
+
+  @override
+  void dispose() {
+    _copiedResetTimer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _copyContent(AdminNotification item) async {
+    final text = item.title.isEmpty
+        ? item.message
+        : '${item.title}\n${item.message}';
+    await Clipboard.setData(ClipboardData(text: text));
+    if (!mounted) return;
+    _copiedResetTimer?.cancel();
+    setState(() => _copied = true);
+    _copiedResetTimer = Timer(const Duration(seconds: 2), () {
+      if (mounted) setState(() => _copied = false);
+    });
+  }
+
+  String _formatTimestamp(DateTime dt) {
+    final local = dt.toLocal();
+    String two(int n) => n.toString().padLeft(2, '0');
+    return '${local.year}-${two(local.month)}-${two(local.day)} '
+        '${two(local.hour)}:${two(local.minute)}:${two(local.second)}';
+  }
+
+  AdminNotification? _resolveItem() {
+    final initialId = widget.initialItem?.id;
+    for (final candidate in widget.controller.notifications) {
+      if (initialId != null && candidate.id == initialId) return candidate;
+      if (widget.taskId != null && candidate.taskId == widget.taskId) {
+        return candidate;
+      }
+    }
+    return widget.initialItem;
+  }
 
   @override
   Widget build(BuildContext context) {
     return AnimatedBuilder(
-      animation: controller,
+      animation: widget.controller,
       builder: (context, _) {
-        AdminNotification? item;
-        for (final candidate in controller.notifications) {
-          if (candidate.taskId == taskId) {
-            item = candidate;
-            break;
-          }
-        }
+        final item = _resolveItem();
         if (item == null) {
           return const AlertDialog(content: Text('任务已结束或通知已关闭'));
         }
+        final color = _notificationSeverityColor(context, item.severity);
         return AlertDialog(
-          title: Text(item.title),
-          content: Row(
+          title: Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              _NotificationProgressIndicator(
-                item: item,
-                color: Theme.of(context).colorScheme.primary,
-              ),
+              _NotificationProgressIndicator(item: item, color: color),
               const SizedBox(width: 12),
-              Expanded(child: Text(item.message)),
+              Expanded(child: SelectableText(item.title)),
             ],
           ),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 560, maxHeight: 420),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    _formatTimestamp(item.createdAt),
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  SelectableText(
+                    item.message,
+                    style: Theme.of(context).textTheme.bodyMedium,
+                  ),
+                ],
+              ),
+            ),
+          ),
           actions: [
+            TextButton.icon(
+              onPressed: () => _copyContent(item),
+              icon: Icon(_copied ? Icons.check : Icons.copy, size: 18),
+              label: Text(_copied ? '已复制' : '复制内容'),
+            ),
+            if (item.actionLabel != null && item.onAction != null)
+              TextButton(
+                onPressed: item.onAction,
+                child: Text(item.actionLabel!),
+              ),
             TextButton(
               onPressed: () => Navigator.of(context).pop(),
               child: const Text('关闭'),
@@ -1258,7 +1350,7 @@ class _AdminNotificationCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = _severityColor(context, item.severity);
+    final color = _notificationSeverityColor(context, item.severity);
     final card = Container(
       decoration: BoxDecoration(
         color: Theme.of(context).colorScheme.surface,
@@ -1290,8 +1382,10 @@ class _AdminNotificationCard extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
-                if (item.reopen != null &&
-                    item.kind == AdminNotificationKind.persistent) ...[
+                if (item.reopen != null ||
+                    item.severity == AdminNotificationSeverity.error ||
+                    item.message.length > 60 ||
+                    item.message.contains('\n')) ...[
                   const SizedBox(height: 6),
                   Text('点击查看详情', style: TextStyle(color: color, fontSize: 11)),
                 ],
@@ -1342,21 +1436,21 @@ class _AdminNotificationCard extends StatelessWidget {
       },
     );
   }
+}
 
-  Color _severityColor(
-    BuildContext context,
-    AdminNotificationSeverity severity,
-  ) {
-    switch (severity) {
-      case AdminNotificationSeverity.success:
-        return Colors.green.shade700;
-      case AdminNotificationSeverity.warning:
-        return Colors.orange.shade800;
-      case AdminNotificationSeverity.error:
-        return Theme.of(context).colorScheme.error;
-      case AdminNotificationSeverity.info:
-        return Theme.of(context).colorScheme.primary;
-    }
+Color _notificationSeverityColor(
+  BuildContext context,
+  AdminNotificationSeverity severity,
+) {
+  switch (severity) {
+    case AdminNotificationSeverity.success:
+      return Colors.green.shade700;
+    case AdminNotificationSeverity.warning:
+      return Colors.orange.shade800;
+    case AdminNotificationSeverity.error:
+      return Theme.of(context).colorScheme.error;
+    case AdminNotificationSeverity.info:
+      return Theme.of(context).colorScheme.primary;
   }
 }
 

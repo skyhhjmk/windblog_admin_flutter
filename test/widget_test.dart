@@ -83,6 +83,86 @@ void main() {
     controller.clear();
   });
 
+  testWidgets('tapping notification opens selectable and copyable details dialog', (
+    WidgetTester tester,
+  ) async {
+    String? copiedText;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(SystemChannels.platform, (call) async {
+          if (call.method == 'Clipboard.setData') {
+            copiedText = (call.arguments as Map)['text'] as String?;
+          }
+          return null;
+        });
+    addTearDown(
+      () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+
+    final controller = AdminNotificationController();
+    addTearDown(controller.clear);
+    const longMessage =
+        '第一行详细错误堆栈信息：Connection refused while connecting to upstream service at 127.0.0.1:8080\n'
+        '第二行完整异常原因：TimeoutException after 30s waiting for response headers';
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: AdminNotificationHost(
+          api: AdminApiClient(),
+          controller: controller,
+          child: const Scaffold(body: SizedBox.expand()),
+        ),
+      ),
+    );
+
+    controller.showTransient(
+      title: '请求失败',
+      message: longMessage,
+      severity: AdminNotificationSeverity.error,
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('点击查看详情'), findsOneWidget);
+    await tester.tap(find.text('请求失败'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(AlertDialog), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.byType(SelectableText),
+      ),
+      findsNWidgets(2),
+    );
+    expect(
+      find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.text(longMessage),
+      ),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.text('复制内容'));
+    await tester.pump();
+    expect(copiedText, '请求失败\n$longMessage');
+    expect(find.text('已复制'), findsOneWidget);
+
+    // Even if the transient notification expires while reading, details remain visible.
+    controller.clear();
+    await tester.pump();
+    expect(
+      find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.text(longMessage),
+      ),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.text('关闭'));
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsNothing);
+  });
+
   test('Codex topic and draft results remain in the persistent stack', () {
     final controller = AdminNotificationController();
     final api = AdminApiClient();

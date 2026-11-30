@@ -107,4 +107,48 @@ void main() {
       expect(await InstanceVault.systemUnlockEnabled, isFalse);
     },
   );
+
+  test(
+    'persistent unlock is opt-in, restores credentials after lock, and can be disabled',
+    () async {
+      await createVault();
+      expect(await InstanceVault.persistentUnlockEnabled, isFalse);
+      expect(await InstanceVault.unlockWithPersistentKey(), isFalse);
+
+      await InstanceVault.enablePersistentUnlock();
+      expect(await InstanceVault.persistentUnlockEnabled, isTrue);
+
+      InstanceVault.lock();
+      expect(InstanceVault.isUnlocked, isFalse);
+      expect(await InstanceVault.unlockWithPersistentKey(), isTrue);
+      expect(InstanceVault.isUnlocked, isTrue);
+      expect(InstanceVault.instances.single.password, 'secret');
+
+      await InstanceVault.disablePersistentUnlock();
+      expect(await InstanceVault.persistentUnlockEnabled, isFalse);
+      InstanceVault.lock();
+      expect(await InstanceVault.unlockWithPersistentKey(), isFalse);
+    },
+  );
+
+  test(
+    'persistent unlock requires unlocked vault, clears on create, and fails closed on corruption',
+    () async {
+      expect(InstanceVault.enablePersistentUnlock(), throwsStateError);
+
+      await createVault();
+      await InstanceVault.enablePersistentUnlock();
+      await InstanceVault.create('new-master-password');
+      expect(await InstanceVault.persistentUnlockEnabled, isFalse);
+
+      await InstanceVault.enablePersistentUnlock();
+      InstanceVault.lock();
+      await InstanceVault.secureStorage.write(
+        key: 'admin_instance_vault_persistent_key_v1',
+        value: 'not-valid-base64!!!',
+      );
+      expect(await InstanceVault.unlockWithPersistentKey(), isFalse);
+      expect(InstanceVault.isUnlocked, isFalse);
+    },
+  );
 }

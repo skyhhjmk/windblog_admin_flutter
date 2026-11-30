@@ -161,6 +161,40 @@ class InstanceVault {
     return _unlockPayload(SecretKey(base64Decode(encodedKey)), payload);
   }
 
+  static const _persistentEnabledKey =
+      'admin_instance_vault_persistent_enabled_v1';
+  static const _persistentKey = 'admin_instance_vault_persistent_key_v1';
+
+  static Future<bool> get persistentUnlockEnabled async =>
+      await secureStorage.read(key: _persistentEnabledKey) == 'true';
+
+  static Future<void> enablePersistentUnlock() async {
+    final key = _activeKey;
+    if (key == null) throw StateError('请先使用主密码解锁实例库');
+    final encodedKey = base64Encode(await key.extractBytes());
+    if (_activeKey != key) throw StateError('实例库已锁定，请重新解锁');
+    await secureStorage.write(key: _persistentKey, value: encodedKey);
+    await secureStorage.write(key: _persistentEnabledKey, value: 'true');
+  }
+
+  static Future<void> disablePersistentUnlock() async {
+    await secureStorage.delete(key: _persistentEnabledKey);
+    await secureStorage.delete(key: _persistentKey);
+  }
+
+  static Future<bool> unlockWithPersistentKey() async {
+    if (!await persistentUnlockEnabled) return false;
+    final encodedKey = await secureStorage.read(key: _persistentKey);
+    final payload = await secureStorage.read(key: _payloadKey);
+    if (encodedKey == null || payload == null) return false;
+    try {
+      return await _unlockPayload(SecretKey(base64Decode(encodedKey)), payload);
+    } catch (_) {
+      lock();
+      return false;
+    }
+  }
+
   static const _saltKey = 'admin_instance_vault_salt_v1';
   static const _payloadKey = 'admin_instance_vault_payload_v1';
   static const secureStorage = FlutterSecureStorage(aOptions: AndroidOptions());
@@ -179,6 +213,7 @@ class InstanceVault {
   static Future<void> create(String masterPassword) async {
     await disableSystemUnlock();
     await disablePasskeyUnlock();
+    await disablePersistentUnlock();
     final salt = _randomBytes(16);
     final key = await _deriveKey(masterPassword, salt);
     await secureStorage.write(key: _saltKey, value: base64Encode(salt));

@@ -47,4 +47,28 @@ void main() {
     expect(tester.takeException(), isNull);
     debugDefaultTargetPlatformOverride = null;
   });
+
+  testWidgets('remember unlock checkbox updates callback', (tester) async {
+    FlutterSecureStorage.setMockInitialValues({});
+    bool? remembered;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: VaultUnlockPage(
+          onUnlock: (_) async {},
+          onRememberChanged: (value) => remembered = value,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final checkbox = find.text('长期解锁（重启应用免输主密码）');
+    expect(checkbox, findsOneWidget);
+    await tester.tap(checkbox);
+    await tester.pump();
+    expect(remembered, isTrue);
+
+    await tester.tap(checkbox);
+    await tester.pump();
+    expect(remembered, isFalse);
+  });
 }

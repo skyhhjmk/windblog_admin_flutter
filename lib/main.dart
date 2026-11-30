@@ -313,6 +313,7 @@ class _AdminRootPageState extends State<AdminRootPage> {
   bool _showSessionExpiredNotice = false;
   bool _showInstallationPage = false;
   bool _vaultLocked = false;
+  bool _rememberVaultUnlock = false;
   String? _instanceLoginError;
   String? _activeInstanceId;
   bool _connectingInstance = false;
@@ -340,6 +341,16 @@ class _AdminRootPageState extends State<AdminRootPage> {
   Future<void> _loadSession() async {
     if (await InstanceVault.exists) {
       await StorageService.clearSession();
+      if (await InstanceVault.unlockWithPersistentKey()) {
+        if (mounted) {
+          setState(() {
+            _vaultLocked = false;
+            _loading = false;
+          });
+        }
+        await _connectSelectedInstance();
+        return;
+      }
       if (mounted) {
         setState(() {
           _vaultLocked = true;
@@ -399,7 +410,15 @@ class _AdminRootPageState extends State<AdminRootPage> {
         masterPassword == null ? '系统认证未完成，请重试或使用主密码' : '主密码错误，或实例凭据已损坏',
       );
     }
+    if (_rememberVaultUnlock) {
+      await InstanceVault.enablePersistentUnlock();
+      _rememberVaultUnlock = false;
+    }
     if (mounted) setState(() => _vaultLocked = false);
+    await _connectSelectedInstance();
+  }
+
+  Future<void> _connectSelectedInstance() async {
     final prefs = await SharedPreferences.getInstance();
     final selectedId = prefs.getString('admin_active_instance_id');
     final instances = InstanceVault.instances;
@@ -639,7 +658,10 @@ class _AdminRootPageState extends State<AdminRootPage> {
         body: Center(child: CircularProgressIndicator()),
       );
     } else if (_vaultLocked) {
-      content = VaultUnlockPage(onUnlock: _unlockVault);
+      content = VaultUnlockPage(
+        onUnlock: _unlockVault,
+        onRememberChanged: (value) => _rememberVaultUnlock = value,
+      );
     } else if (_showInstallationPage) {
       content = InstallationPage(
         api: api,
