@@ -22,6 +22,14 @@ class _SystemSettingsPageState extends State<SystemSettingsPage> {
   Map<String, dynamic>? _mofhCallbackInfo;
   bool _testingMofh = false;
 
+  // 主题管理状态
+  List<Map<String, dynamic>> _themes = [];
+  bool _loadingThemes = false;
+  String? _themeError;
+  String _uploadThemeId = '';
+  String? _uploadingTheme;
+  bool _scanningThemes = false;
+
   @override
   void initState() {
     super.initState();
@@ -59,6 +67,9 @@ class _SystemSettingsPageState extends State<SystemSettingsPage> {
         if (list.any((s) => s.configKey == 'mofh_hosting')) {
           _loadMofhCallbackInfo();
         }
+        if (list.any((s) => s.configKey == 'appearance')) {
+          _loadThemes();
+        }
       }
     } on UnauthorizedException {
       widget.onAuthError();
@@ -66,6 +77,103 @@ class _SystemSettingsPageState extends State<SystemSettingsPage> {
       if (mounted) setState(() => _error = '$e');
     } finally {
       if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _scanThemes() async {
+    setState(() {
+      _scanningThemes = true;
+      _themeError = null;
+    });
+    try {
+      final list = await widget.api.scanThemes();
+      if (mounted) {
+        setState(() {
+          _themes = list;
+          _scanningThemes = false;
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _themeError = '$e';
+          _scanningThemes = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _loadThemes() async {
+    setState(() {
+      _loadingThemes = true;
+      _themeError = null;
+    });
+    try {
+      final list = await widget.api.listThemes();
+      if (mounted) {
+        setState(() {
+          _themes = list;
+          _loadingThemes = false;
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _themeError = '$e';
+          _loadingThemes = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _activateTheme(String id) async {
+    try {
+      await widget.api.activateTheme(id);
+      await _loadThemes();
+    } catch (e) {
+      if (mounted) setState(() => _themeError = '$e');
+    }
+  }
+
+  Future<void> _deleteTheme(String id) async {
+    try {
+      await widget.api.deleteTheme(id);
+      await _loadThemes();
+    } catch (e) {
+      if (mounted) setState(() => _themeError = '$e');
+    }
+  }
+
+  Future<void> _uploadTheme() async {
+    final id = _uploadThemeId.trim();
+    if (id.isEmpty) {
+      setState(() => _themeError = '请输入主题 ID');
+      return;
+    }
+    setState(() {
+      _uploadingTheme = id;
+      _themeError = null;
+    });
+    try {
+      final picked = await FilePicker.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: ['css'],
+        withData: true,
+      );
+      if (picked == null || picked.files.single.bytes == null) {
+        if (mounted) setState(() => _uploadingTheme = null);
+        return;
+      }
+      await widget.api.uploadTheme(
+        id: id,
+        bytes: picked.files.single.bytes!,
+      );
+      await _loadThemes();
+      if (mounted) setState(() => _uploadThemeId = '');
+    } catch (e) {
+      if (mounted) setState(() => _themeError = '$e');
+    } finally {
+      if (mounted) setState(() => _uploadingTheme = null);
     }
   }
 
@@ -256,6 +364,7 @@ class _SystemSettingsPageState extends State<SystemSettingsPage> {
                 ],
                 for (SystemSetting setting in selectedSettings)
                   _buildSettingItem(setting),
+                if (_selectedGroup == '外观设置') _buildThemeManager(),
               ],
             ),
           ),
@@ -981,8 +1090,201 @@ class _SystemSettingsPageState extends State<SystemSettingsPage> {
     ].any(normalized.contains);
   }
 
+  Widget _buildThemeManager() {
+    final isPhone = AdminBreakpoints.isPhone(context);
+    return Padding(
+      padding: const EdgeInsets.only(top: 24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.palette_outlined, size: 18),
+              const SizedBox(width: 8),
+              Text(
+                '主题管理',
+                style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.bold,
+                    ),
+              ),
+              const Spacer(),
+              if (_scanningThemes)
+                const SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              else
+                TextButton.icon(
+                  onPressed: _scanThemes,
+                  icon: const Icon(Icons.refresh, size: 16),
+                  label: const Text('重新扫描'),
+                ),
+            ],
+          ),
+          if (_themeError != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text(
+                _themeError!,
+                style: const TextStyle(color: Colors.redAccent, fontSize: 12),
+              ),
+            ),
+          if (_loadingThemes)
+            const Padding(
+              padding: EdgeInsets.only(top: 16),
+              child: Center(child: CircularProgressIndicator()),
+            )
+          else ...[
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Column(
+                  children: [
+                    for (final theme in _themes)
+                      _buildThemeRow(theme, isPhone),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 16),
+            Text(
+              '上传主题（WordPress 风格：放置 themes/{id}.css）',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                SizedBox(
+                  width: 180,
+                  child: TextField(
+                    decoration: const InputDecoration(
+                      labelText: '主题 ID（如 forest）',
+                      isDense: true,
+                      border: OutlineInputBorder(),
+                    ),
+                    controller: TextEditingController(text: _uploadThemeId),
+                    onChanged: (v) => _uploadThemeId = v,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                FilledButton.tonalIcon(
+                  onPressed: _uploadingTheme == null ? _uploadTheme : null,
+                  icon: _uploadingTheme == null
+                      ? const Icon(Icons.upload_file, size: 18)
+                      : const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        ),
+                  label: Text(_uploadingTheme == null ? '上传 CSS' : '上传中'),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Text(
+              '默认主题（dark）与内置主题不可删除；主题样式文件缺失时自动回退默认主题。',
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildThemeRow(Map<String, dynamic> theme, bool isPhone) {
+    final id = theme['id'] as String;
+    final label = theme['label'] as String;
+    final builtin = theme['builtin'] as bool;
+    final isDefault = theme['isDefault'] as bool;
+    final active = theme['active'] as bool;
+    final canDelete = !builtin && !isDefault;
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Text(label, style: const TextStyle(fontWeight: FontWeight.w600)),
+                    if (builtin) ...[
+                      const SizedBox(width: 6),
+                      Chip(
+                        label: const Text('内置', style: TextStyle(fontSize: 10)),
+                        visualDensity: VisualDensity.compact,
+                        padding: EdgeInsets.zero,
+                      ),
+                    ],
+                    if (isDefault) ...[
+                      const SizedBox(width: 6),
+                      Chip(
+                        label: const Text('默认', style: TextStyle(fontSize: 10)),
+                        visualDensity: VisualDensity.compact,
+                        padding: EdgeInsets.zero,
+                      ),
+                    ],
+                    if (active) ...[
+                      const SizedBox(width: 6),
+                      Chip(
+                        label: const Text('当前', style: TextStyle(fontSize: 10, color: Colors.white)),
+                        backgroundColor: Theme.of(context).colorScheme.primary,
+                        visualDensity: VisualDensity.compact,
+                        padding: EdgeInsets.zero,
+                      ),
+                    ],
+                  ],
+                ),
+                Text(
+                  builtin ? '/assets/css/themes/$id.css' : (theme['cssUrl'] as String? ?? '/uploads/themes/$id.css'),
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        fontFamily: 'monospace',
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
+                ),
+              ],
+            ),
+          ),
+          if (!active)
+            FilledButton.tonal(
+              onPressed: () => _activateTheme(id),
+              child: const Text('激活'),
+            ),
+          if (canDelete) ...[
+            const SizedBox(width: 8),
+            IconButton(
+              tooltip: '删除主题',
+              icon: const Icon(Icons.delete_outline, size: 18, color: Colors.redAccent),
+              onPressed: () async {
+                final ok = await showDialog<bool>(
+                      context: context,
+                      builder: (ctx) => AlertDialog(
+                        title: const Text('删除主题'),
+                        content: Text('确认删除主题 $label？页面正在使用它的访客将回退默认主题。'),
+                        actions: [
+                          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('取消')),
+                          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('删除')),
+                        ],
+                      ),
+                    ) ??
+                    false;
+                if (ok) _deleteTheme(id);
+              },
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
   String _getGroupLabel(String g) {
     if (g == 'hosting') return '免费主机';
+    if (g == '外观设置') return '外观设置';
     return g;
   }
 }

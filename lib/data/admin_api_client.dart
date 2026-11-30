@@ -2519,6 +2519,59 @@ class AdminApiClient {
     );
   }
 
+  // ==================== 主题管理 API ====================
+
+  /// 列出可用主题（内置 + DB 自定义 + 文件系统扫描）。
+  Future<List<Map<String, dynamic>>> listThemes() async {
+    final res = await _get('/api/admin/settings/themes');
+    final map = _map(jsonDecode(res.body));
+    final list = (map['data'] as List<dynamic>? ?? []);
+    return list.map((e) => _map(e)).toList();
+  }
+
+  /// 强制重新扫描主题文件系统。
+  Future<List<Map<String, dynamic>>> scanThemes() async {
+    final res = await _post('/api/admin/settings/themes/scan', body: const {});
+    final map = _map(jsonDecode(res.body));
+    final list = (map['data'] as List<dynamic>? ?? []);
+    return list.map((e) => _map(e)).toList();
+  }
+
+  /// 上传主题 CSS（multipart：id + file）。
+  Future<Map<String, dynamic>> uploadTheme({
+    required String id,
+    required Uint8List bytes,
+  }) async {
+    final uri = Uri.parse('$baseUrl/api/admin/settings/themes/upload');
+    final response = await _sendWithSessionRecovery(
+      requestBaseUrl: baseUrl,
+      send: () async {
+        final request = http.MultipartRequest('POST', uri);
+        request.headers.addAll(_headers(true, json: false));
+        request.files.add(http.MultipartFile.fromBytes('id', utf8.encode(id)));
+        request.files.add(http.MultipartFile.fromBytes('file', bytes,
+            filename: '$id.css', contentType: MediaType('text', 'css')));
+        return http.Response.fromStream(await request.send());
+      },
+      authFailureAsSessionExpired: true,
+    );
+    return _map(jsonDecode(response.body));
+  }
+
+  /// 删除主题（默认/内置主题后端拒绝）。
+  Future<void> deleteTheme(String id) async {
+    await _delete('/api/admin/settings/themes/$id');
+  }
+
+  /// 激活主题（未知/禁用/文件缺失后端回退默认并报 400）。
+  Future<void> activateTheme(String id) async {
+    await _post(
+      '/api/admin/settings/themes/$id/activate',
+      body: const {},
+      idempotencyKey: _newIdempotencyKey(),
+    );
+  }
+
   Future<Map<String, dynamic>> getElasticsearchStatus() async {
     final response = await _get('/api/admin/elasticsearch/status');
     return _map(jsonDecode(response.body));
