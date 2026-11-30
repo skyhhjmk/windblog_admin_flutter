@@ -5238,3 +5238,201 @@ class DatabaseStorageReport {
     );
   }
 }
+
+class WespEgressServiceDescriptor {
+  const WespEgressServiceDescriptor({
+    required this.key,
+    required this.label,
+    required this.description,
+  });
+
+  final String key;
+  final String label;
+  final String description;
+
+  factory WespEgressServiceDescriptor.fromMap(Map<String, dynamic> map) {
+    return WespEgressServiceDescriptor(
+      key: map['key']?.toString() ?? '',
+      label: map['label']?.toString() ?? '',
+      description: map['description']?.toString() ?? '',
+    );
+  }
+}
+
+class WespEgressRouteConfig {
+  const WespEgressRouteConfig({
+    required this.enabled,
+    required this.nodeIds,
+    required this.strategy,
+    required this.fallbackToDirect,
+  });
+
+  final bool enabled;
+  final List<String> nodeIds;
+  final String strategy;
+  final bool fallbackToDirect;
+
+  factory WespEgressRouteConfig.empty() => const WespEgressRouteConfig(
+        enabled: false,
+        nodeIds: <String>[],
+        strategy: 'FAILOVER',
+        fallbackToDirect: false,
+      );
+
+  factory WespEgressRouteConfig.fromMap(Map<String, dynamic> map) {
+    final rawIds = map['nodeIds'] ?? map['node_ids'];
+    final ids = rawIds is List
+        ? rawIds.map((e) => e.toString()).where((e) => e.isNotEmpty).toList()
+        : <String>[];
+    return WespEgressRouteConfig(
+      enabled: map['enabled'] == true,
+      nodeIds: ids,
+      strategy: map['strategy']?.toString().isNotEmpty == true
+          ? map['strategy'].toString()
+          : 'FAILOVER',
+      fallbackToDirect: map['fallbackToDirect'] == true ||
+          map['fallback_to_direct'] == true,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'enabled': enabled,
+        'nodeIds': nodeIds,
+        'strategy': strategy,
+        'fallbackToDirect': fallbackToDirect,
+      };
+
+  WespEgressRouteConfig copyWith({
+    bool? enabled,
+    List<String>? nodeIds,
+    String? strategy,
+    bool? fallbackToDirect,
+  }) {
+    return WespEgressRouteConfig(
+      enabled: enabled ?? this.enabled,
+      nodeIds: nodeIds ?? this.nodeIds,
+      strategy: strategy ?? this.strategy,
+      fallbackToDirect: fallbackToDirect ?? this.fallbackToDirect,
+    );
+  }
+}
+
+class WespEgressAvailableNode {
+  const WespEgressAvailableNode({
+    required this.nodeId,
+    required this.name,
+    required this.region,
+    required this.status,
+    required this.enabled,
+    required this.reachable,
+  });
+
+  final String nodeId;
+  final String name;
+  final String region;
+  final String status;
+  final bool enabled;
+  final bool reachable;
+
+  factory WespEgressAvailableNode.fromMap(Map<String, dynamic> map) {
+    return WespEgressAvailableNode(
+      nodeId: map['nodeId']?.toString() ?? '',
+      name: map['name']?.toString() ?? '',
+      region: map['region']?.toString() ?? 'GLOBAL',
+      status: map['status']?.toString() ?? 'OFFLINE',
+      enabled: map['enabled'] == true,
+      reachable: map['reachable'] == true,
+    );
+  }
+}
+
+class WespApiEgressConfig {
+  const WespApiEgressConfig({
+    required this.services,
+    required this.routes,
+    required this.availableNodes,
+  });
+
+  final List<WespEgressServiceDescriptor> services;
+  final Map<String, WespEgressRouteConfig> routes;
+  final List<WespEgressAvailableNode> availableNodes;
+
+  factory WespApiEgressConfig.fromMap(Map<String, dynamic> map) {
+    final rawServices = map['services'];
+    final services = rawServices is List
+        ? rawServices
+            .whereType<Map>()
+            .map(
+              (item) => WespEgressServiceDescriptor.fromMap(
+                Map<String, dynamic>.from(item),
+              ),
+            )
+            .toList()
+        : <WespEgressServiceDescriptor>[];
+
+    final rawRoutes = map['routes'];
+    final routes = <String, WespEgressRouteConfig>{};
+    if (rawRoutes is Map) {
+      rawRoutes.forEach((key, value) {
+        if (value is Map) {
+          routes[key.toString()] = WespEgressRouteConfig.fromMap(
+            Map<String, dynamic>.from(value),
+          );
+        }
+      });
+    }
+
+    final rawNodes = map['availableNodes'];
+    final nodes = rawNodes is List
+        ? rawNodes
+            .whereType<Map>()
+            .map(
+              (item) => WespEgressAvailableNode.fromMap(
+                Map<String, dynamic>.from(item),
+              ),
+            )
+            .toList()
+        : <WespEgressAvailableNode>[];
+
+    return WespApiEgressConfig(
+      services: services,
+      routes: routes,
+      availableNodes: nodes,
+    );
+  }
+}
+
+class WespEgressProbeResult {
+  const WespEgressProbeResult({
+    required this.reachable,
+    required this.enabled,
+    required this.nodeId,
+    required this.latencyMs,
+    required this.maxRequestBytes,
+    required this.maxResponseBytes,
+    required this.maxTimeoutSeconds,
+    required this.message,
+  });
+
+  final bool reachable;
+  final bool enabled;
+  final String nodeId;
+  final int latencyMs;
+  final int maxRequestBytes;
+  final int maxResponseBytes;
+  final int maxTimeoutSeconds;
+  final String message;
+
+  factory WespEgressProbeResult.fromMap(Map<String, dynamic> map) {
+    return WespEgressProbeResult(
+      reachable: map['reachable'] == true,
+      enabled: map['enabled'] == true,
+      nodeId: map['nodeId']?.toString() ?? '',
+      latencyMs: toInt(map['latencyMs']) ?? 0,
+      maxRequestBytes: toInt(map['maxRequestBytes']) ?? 0,
+      maxResponseBytes: toInt(map['maxResponseBytes']) ?? 0,
+      maxTimeoutSeconds: toInt(map['maxTimeoutSeconds']) ?? 0,
+      message: map['message']?.toString() ?? '',
+    );
+  }
+}

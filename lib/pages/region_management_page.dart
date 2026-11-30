@@ -15,10 +15,34 @@ class RegionManagementPage extends StatefulWidget {
 }
 
 class _RegionManagementPageState extends State<RegionManagementPage> {
+  static const List<(String, String)> _languageMatchOptions = [
+    ('zh-cn', '简体中文 (zh-cn)'),
+    ('zh-TW', '繁体中文 - 台湾 (zh-TW)'),
+    ('zh-HK', '繁体中文 - 香港 (zh-HK)'),
+    ('zh', '中文通用 (zh)'),
+    ('en-US', '英语 - 美国 (en-US)'),
+    ('en', '英语通用 (en)'),
+    ('ja', '日语 (ja)'),
+    ('ko', '韩语 (ko)'),
+  ];
+
   bool _loading = true;
   String? _error;
   List<RegionRule> _rules = [];
   List<RegionLanguageSetting> _languages = [];
+
+  static String _resolveLanguagePattern(String? rawPattern) {
+    final trimmed = rawPattern?.trim() ?? '';
+    if (trimmed.isEmpty) {
+      return _languageMatchOptions.first.$1;
+    }
+    for (final option in _languageMatchOptions) {
+      if (option.$1.toLowerCase() == trimmed.toLowerCase()) {
+        return option.$1;
+      }
+    }
+    return trimmed;
+  }
 
   @override
   void initState() {
@@ -131,10 +155,21 @@ class _RegionManagementPageState extends State<RegionManagementPage> {
   void _showRuleDialog([RegionRule? existing]) {
     var name = existing?.name ?? '';
     var ruleType = (existing?.ruleType ?? 'DOMAIN').toUpperCase();
-    var pattern = existing?.pattern ?? '';
+    var domainPattern = ruleType == 'DOMAIN' ? (existing?.pattern ?? '') : '';
+    var languagePattern = ruleType == 'LANGUAGE'
+        ? _resolveLanguagePattern(existing?.pattern)
+        : _languageMatchOptions.first.$1;
     var region = existing?.region ?? 'global';
     var priority = existing?.priority ?? 0;
     var isEnabled = existing?.isEnabled ?? true;
+
+    final languageOptions = <(String, String)>[
+      ..._languageMatchOptions,
+      if (!_languageMatchOptions.any(
+        (option) => option.$1.toLowerCase() == languagePattern.toLowerCase(),
+      ))
+        (languagePattern, languagePattern),
+    ];
 
     showDialog(
       context: context,
@@ -174,22 +209,42 @@ class _RegionManagementPageState extends State<RegionManagementPage> {
                         onChanged: (v) => setState(() => ruleType = v!),
                       ),
                       const SizedBox(height: 12),
-                      TextField(
-                        decoration: InputDecoration(
-                          labelText: '匹配模式',
-                          hintText: ruleType.toUpperCase() == 'DOMAIN'
-                              ? '例如: cn.biliwind.com'
-                              : '例如: zh-CN',
-                          helperText: ruleType.toUpperCase() == 'DOMAIN'
-                              ? '按完整域名精确匹配，忽略大小写、端口和末尾的点；不支持通配符。'
-                              : '按语言标记包含匹配，忽略大小写，例如 zh-CN 可匹配 zh-cn。',
-                        ),
-                        controller: TextEditingController(text: pattern)
-                          ..selection = TextSelection.collapsed(
-                            offset: pattern.length,
+                      if (ruleType == 'LANGUAGE')
+                        DropdownButtonFormField<String>(
+                          key: const ValueKey('region-rule-language-pattern'),
+                          decoration: const InputDecoration(
+                            labelText: '匹配模式',
+                            helperText: '按语言标记包含匹配，忽略大小写，例如 zh-cn 可匹配 zh-CN。',
                           ),
-                        onChanged: (v) => pattern = v,
-                      ),
+                          initialValue: languagePattern,
+                          items: languageOptions
+                              .map(
+                                (option) => DropdownMenuItem<String>(
+                                  value: option.$1,
+                                  child: Text(option.$2),
+                                ),
+                              )
+                              .toList(),
+                          onChanged: (v) {
+                            if (v != null) {
+                              setState(() => languagePattern = v);
+                            }
+                          },
+                        )
+                      else
+                        TextField(
+                          key: const ValueKey('region-rule-domain-pattern'),
+                          decoration: const InputDecoration(
+                            labelText: '匹配模式',
+                            hintText: '例如: cn.biliwind.com',
+                            helperText: '按完整域名精确匹配，忽略大小写、端口和末尾的点；不支持通配符。',
+                          ),
+                          controller: TextEditingController(text: domainPattern)
+                            ..selection = TextSelection.collapsed(
+                              offset: domainPattern.length,
+                            ),
+                          onChanged: (v) => domainPattern = v,
+                        ),
                       const SizedBox(height: 12),
                       DropdownButtonFormField<String>(
                         decoration: const InputDecoration(labelText: '目标区域'),
@@ -234,7 +289,11 @@ class _RegionManagementPageState extends State<RegionManagementPage> {
                 ),
                 FilledButton(
                   onPressed: () {
-                    if (name.isEmpty || pattern.isEmpty) {
+                    final trimmedName = name.trim();
+                    final activePattern = ruleType == 'LANGUAGE'
+                        ? languagePattern.trim()
+                        : domainPattern.trim();
+                    if (trimmedName.isEmpty || activePattern.isEmpty) {
                       AdminFeedback.showSnackBar(
                         context,
                         const SnackBar(
@@ -247,9 +306,9 @@ class _RegionManagementPageState extends State<RegionManagementPage> {
                     _saveRule(
                       RegionRule(
                         id: existing?.id,
-                        name: name,
+                        name: trimmedName,
                         ruleType: ruleType,
-                        pattern: pattern,
+                        pattern: activePattern,
                         region: region,
                         priority: priority,
                         isEnabled: isEnabled,
@@ -379,27 +438,25 @@ class _RegionManagementPageState extends State<RegionManagementPage> {
                                   Theme.of(context).brightness ==
                                   Brightness.dark;
                               return CircleAvatar(
-                                backgroundColor:
-                                    rule.isEnabled
-                                        ? (isDark
-                                            ? const Color(0xFF14532D)
-                                            : Colors.green.shade100)
-                                        : (isDark
-                                            ? const Color(0xFF334155)
-                                            : Colors.grey.shade200),
+                                backgroundColor: rule.isEnabled
+                                    ? (isDark
+                                          ? const Color(0xFF14532D)
+                                          : Colors.green.shade100)
+                                    : (isDark
+                                          ? const Color(0xFF334155)
+                                          : Colors.grey.shade200),
                                 child: Text(
                                   rule.region.toUpperCase(),
                                   style: TextStyle(
                                     fontSize: 10,
                                     fontWeight: FontWeight.bold,
-                                    color:
-                                        rule.isEnabled
-                                            ? (isDark
-                                                ? Colors.green.shade200
-                                                : Colors.green.shade900)
-                                            : (isDark
-                                                ? Colors.grey.shade300
-                                                : Colors.grey.shade800),
+                                    color: rule.isEnabled
+                                        ? (isDark
+                                              ? Colors.green.shade200
+                                              : Colors.green.shade900)
+                                        : (isDark
+                                              ? Colors.grey.shade300
+                                              : Colors.grey.shade800),
                                   ),
                                 ),
                               );

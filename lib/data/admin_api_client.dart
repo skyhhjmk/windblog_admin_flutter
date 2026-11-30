@@ -3164,6 +3164,41 @@ class AdminApiClient {
     return EdgeNodeAvailabilityHistory.fromMap(_map(jsonDecode(res.body)));
   }
 
+  Future<WespApiEgressConfig> getWespApiEgressConfig() async {
+    final res = await _get('/api/admin/edge-nodes/api-egress');
+    return WespApiEgressConfig.fromMap(_map(jsonDecode(res.body)));
+  }
+
+  Future<WespApiEgressConfig> updateWespApiEgressConfig(
+    Map<String, WespEgressRouteConfig> routes, {
+    String? stepUpToken,
+  }) async {
+    final encodedRoutes = <String, dynamic>{};
+    routes.forEach((key, value) {
+      encodedRoutes[key] = value.toJson();
+    });
+    final res = await _put(
+      '/api/admin/edge-nodes/api-egress',
+      body: {'routes': encodedRoutes},
+      stepUpToken: stepUpToken,
+      idempotencyKey: _newIdempotencyKey(),
+    );
+    return WespApiEgressConfig.fromMap(_map(jsonDecode(res.body)));
+  }
+
+  Future<WespEgressProbeResult> probeWespNodeEgress(
+    String nodeId, {
+    String? stepUpToken,
+  }) async {
+    final res = await _post(
+      '/api/admin/edge-nodes/$nodeId/egress-probe',
+      body: {},
+      stepUpToken: stepUpToken,
+      idempotencyKey: _newIdempotencyKey(),
+    );
+    return WespEgressProbeResult.fromMap(_map(jsonDecode(res.body)));
+  }
+
   // ==================== Node Certificate API ====================
 
   Future<EdgeNode> issueEdgeNodeCertificate(String nodeId) async {

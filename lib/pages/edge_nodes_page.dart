@@ -133,6 +133,12 @@ class _EdgeNodesPageState extends State<EdgeNodesPage> {
                 style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
               ),
               const Spacer(),
+              OutlinedButton.icon(
+                onPressed: _showApiEgressDialog,
+                icon: const Icon(Icons.alt_route),
+                label: const Text('API 出口配置'),
+              ),
+              const SizedBox(width: 8),
               FilledButton.icon(
                 onPressed: _showAddNodeDialog,
                 icon: const Icon(Icons.add_link),
@@ -2154,5 +2160,397 @@ class _AvailabilityCalendarGrid extends StatelessWidget {
       return Colors.orange.shade300;
     }
     return Colors.red.shade300;
+  }
+}
+
+extension _EdgeNodesApiEgressExtension on _EdgeNodesPageState {
+  Future<void> _showApiEgressDialog() async {
+    await showDialog<void>(
+      context: context,
+      builder: (context) => _WespApiEgressDialog(api: widget.api),
+    );
+  }
+}
+
+class _WespApiEgressDialog extends StatefulWidget {
+  const _WespApiEgressDialog({required this.api});
+
+  final AdminApiClient api;
+
+  @override
+  State<_WespApiEgressDialog> createState() => _WespApiEgressDialogState();
+}
+
+class _WespApiEgressDialogState extends State<_WespApiEgressDialog> {
+  bool loading = true;
+  bool saving = false;
+  String? errorMessage;
+  WespApiEgressConfig? config;
+  Map<String, WespEgressRouteConfig> draftRoutes = {};
+  final Map<String, WespEgressProbeResult> probeResults = {};
+  final Set<String> probingNodes = {};
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      loading = true;
+      errorMessage = null;
+    });
+    try {
+      final loaded = await widget.api.getWespApiEgressConfig();
+      if (!mounted) return;
+      setState(() {
+        config = loaded;
+        draftRoutes = Map<String, WespEgressRouteConfig>.from(loaded.routes);
+        for (final service in loaded.services) {
+          draftRoutes.putIfAbsent(
+            service.key,
+            () => WespEgressRouteConfig.empty(),
+          );
+        }
+        loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        errorMessage = '加载 WESP API 出口配置失败: $e';
+        loading = false;
+      });
+    }
+  }
+
+  Future<void> _probeNode(String nodeId) async {
+    final stepUp = await AdminStepUpAuthorization.obtain(
+      context,
+      widget.api,
+      title: '探测 WESP 节点出口需要管理员确认',
+    );
+    if (stepUp == null || !mounted) return;
+    setState(() => probingNodes.add(nodeId));
+    try {
+      final result = await widget.api.probeWespNodeEgress(
+        nodeId,
+        stepUpToken: stepUp,
+      );
+      if (!mounted) return;
+      setState(() {
+        probeResults[nodeId] = result;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      AdminFeedback.showSnackBar(
+        context,
+        SnackBar(content: Text('探测节点 $nodeId 失败: $e')),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => probingNodes.remove(nodeId));
+      }
+    }
+  }
+
+  Future<void> _save() async {
+    final stepUp = await AdminStepUpAuthorization.obtain(
+      context,
+      widget.api,
+      title: '保存 WESP API 出口路由需要管理员确认',
+    );
+    if (stepUp == null || !mounted) return;
+    setState(() {
+      saving = true;
+      errorMessage = null;
+    });
+    try {
+      final updated = await widget.api.updateWespApiEgressConfig(
+        draftRoutes,
+        stepUpToken: stepUp,
+      );
+      if (!mounted) return;
+      setState(() {
+        config = updated;
+        draftRoutes = Map<String, WespEgressRouteConfig>.from(updated.routes);
+        saving = false;
+      });
+      AdminFeedback.showSnackBar(
+        context,
+        const SnackBar(content: Text('WESP API 出口路由配置已保存')),
+      );
+      Navigator.of(context).pop();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        saving = false;
+        errorMessage = '保存失败: $e';
+      });
+    }
+  }
+
+  void _toggleNodeSelection(String serviceKey, String nodeId, bool selected) {
+    final current = draftRoutes[serviceKey] ?? WespEgressRouteConfig.empty();
+    final updatedIds = List<String>.from(current.nodeIds);
+    if (selected) {
+      if (!updatedIds.contains(nodeId)) {
+        updatedIds.add(nodeId);
+      }
+    } else {
+      updatedIds.remove(nodeId);
+    }
+    setState(() {
+      draftRoutes[serviceKey] = current.copyWith(nodeIds: updatedIds);
+    });
+  }
+
+  void _moveNodePriority(String serviceKey, String nodeId, int delta) {
+    final current = draftRoutes[serviceKey] ?? WespEgressRouteConfig.empty();
+    final updatedIds = List<String>.from(current.nodeIds);
+    final idx = updatedIds.indexOf(nodeId);
+    if (idx < 0) return;
+    final nextIdx = idx + delta;
+    if (nextIdx < 0 || nextIdx >= updatedIds.length) return;
+    updatedIds.removeAt(idx);
+    updatedIds.insert(nextIdx, nodeId);
+    setState(() {
+      draftRoutes[serviceKey] = current.copyWith(nodeIds: updatedIds);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('WESP API 出口代理配置'),
+      content: SizedBox(
+        width: 780,
+        height: 560,
+        child: loading
+            ? const Center(child: CircularProgressIndicator())
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (errorMessage != null)
+                    Container(
+                      width: double.infinity,
+                      margin: const EdgeInsets.only(bottom: 12),
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: Colors.red.shade50,
+                        borderRadius: BorderRadius.circular(6),
+                        border: Border.all(color: Colors.red.shade200),
+                      ),
+                      child: Text(
+                        errorMessage!,
+                        style: TextStyle(color: Colors.red.shade800),
+                      ),
+                    ),
+                  _buildAvailableNodesSection(),
+                  const Divider(height: 20),
+                  Expanded(child: _buildServicesList()),
+                ],
+              ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: saving ? null : () => Navigator.of(context).pop(),
+          child: const Text('取消'),
+        ),
+        FilledButton(
+          onPressed: (loading || saving) ? null : _save,
+          child: saving
+              ? const SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Text('保存配置'),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildAvailableNodesSection() {
+    final nodes = config?.availableNodes ?? const <WespEgressAvailableNode>[];
+    if (nodes.isEmpty) {
+      return const Text(
+        '当前没有可用的 WESP 节点，请先在边缘节点管理中连接 WESP 节点。',
+        style: TextStyle(color: Colors.orange),
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text(
+          '可用 WESP 出口节点',
+          style: TextStyle(fontWeight: FontWeight.bold),
+        ),
+        const SizedBox(height: 6),
+        Wrap(
+          spacing: 8,
+          runSpacing: 6,
+          children: nodes.map((node) {
+            final probe = probeResults[node.nodeId];
+            final probing = probingNodes.contains(node.nodeId);
+            final statusText = probe != null
+                ? (probe.reachable && probe.enabled
+                    ? '可用 ${probe.latencyMs}ms'
+                    : probe.message)
+                : '${node.region} · ${node.status}';
+            return InputChip(
+              label: Text('${node.name} (${node.nodeId}) [$statusText]'),
+              avatar: Icon(
+                probe != null
+                    ? (probe.reachable && probe.enabled
+                        ? Icons.check_circle
+                        : Icons.error_outline)
+                    : Icons.hub,
+                size: 16,
+                color: probe != null
+                    ? (probe.reachable && probe.enabled
+                        ? Colors.green
+                        : Colors.red)
+                    : (node.enabled && node.reachable
+                        ? Colors.blue
+                        : Colors.grey),
+              ),
+              onPressed: probing ? null : () => _probeNode(node.nodeId),
+            );
+          }).toList(),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildServicesList() {
+    final services = config?.services ?? const <WespEgressServiceDescriptor>[];
+    final nodes = config?.availableNodes ?? const <WespEgressAvailableNode>[];
+    return ListView.separated(
+      itemCount: services.length,
+      separatorBuilder: (_, __) => const SizedBox(height: 10),
+      itemBuilder: (context, index) {
+        final service = services[index];
+        final route = draftRoutes[service.key] ?? WespEgressRouteConfig.empty();
+        return Card(
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '${service.label} (${service.key})',
+                            style: const TextStyle(fontWeight: FontWeight.bold),
+                          ),
+                          Text(
+                            service.description,
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: Colors.grey,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Switch(
+                      value: route.enabled,
+                      onChanged: (value) {
+                        setState(() {
+                          draftRoutes[service.key] = route.copyWith(
+                            enabled: value,
+                          );
+                        });
+                      },
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: nodes.map((node) {
+                    final selected = route.nodeIds.contains(node.nodeId);
+                    return FilterChip(
+                      selected: selected,
+                      label: Text('${node.name} (${node.nodeId})'),
+                      onSelected: (value) =>
+                          _toggleNodeSelection(service.key, node.nodeId, value),
+                    );
+                  }).toList(),
+                ),
+                if (route.nodeIds.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 4,
+                    children: [
+                      const Text('优先级顺序: ', style: TextStyle(fontSize: 12)),
+                      for (int i = 0; i < route.nodeIds.length; i++)
+                        Chip(
+                          label: Text('${i + 1}. ${route.nodeIds[i]}'),
+                          deleteIcon: const Icon(Icons.arrow_upward, size: 14),
+                          onDeleted: i == 0
+                              ? null
+                              : () => _moveNodePriority(
+                                    service.key,
+                                    route.nodeIds[i],
+                                    -1,
+                                  ),
+                        ),
+                    ],
+                  ),
+                ],
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    const Text('调度策略: '),
+                    const SizedBox(width: 8),
+                    DropdownButton<String>(
+                      value: route.strategy,
+                      items: const [
+                        DropdownMenuItem(
+                          value: 'FAILOVER',
+                          child: Text('主备故障转移 (FAILOVER)'),
+                        ),
+                        DropdownMenuItem(
+                          value: 'ROUND_ROBIN',
+                          child: Text('轮询负载均衡 (ROUND_ROBIN)'),
+                        ),
+                      ],
+                      onChanged: (value) {
+                        if (value == null) return;
+                        setState(() {
+                          draftRoutes[service.key] = route.copyWith(
+                            strategy: value,
+                          );
+                        });
+                      },
+                    ),
+                    const Spacer(),
+                    Checkbox(
+                      value: route.fallbackToDirect,
+                      onChanged: (value) {
+                        setState(() {
+                          draftRoutes[service.key] = route.copyWith(
+                            fallbackToDirect: value == true,
+                          );
+                        });
+                      },
+                    ),
+                    const Text('全部失败时回退主节点直连'),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
   }
 }
