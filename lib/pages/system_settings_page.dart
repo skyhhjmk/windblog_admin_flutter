@@ -1193,7 +1193,7 @@ class _SystemSettingsPageState extends State<SystemSettingsPage> {
             ),
             const SizedBox(height: 8),
             Text(
-              '默认主题（default）与内置主题不可删除；主题样式文件缺失时自动回退默认主题。访客在当前主题内切换深浅模式。',
+              '内置提供默认（圆角风格）、paper（纸带票据风格）与 minecraft（方块体素风格）三种差异化造型主题，默认与内置主题不可删除；访客可在当前主题内切换日间/夜间模式，配色方案、侧边栏/切换按钮位置与登录弹窗样式均可在上方外观设置中自由定制。',
               style: Theme.of(context).textTheme.bodySmall?.copyWith(
                     color: Theme.of(context).colorScheme.onSurfaceVariant,
                   ),
@@ -1204,12 +1204,27 @@ class _SystemSettingsPageState extends State<SystemSettingsPage> {
     );
   }
 
+  String _themeStyleLabel(String? style) {
+    switch (style) {
+      case 'rounded':
+        return '圆角风格';
+      case 'paper':
+        return '纸带风格';
+      case 'block':
+        return '方块风格';
+      default:
+        return '自定义风格';
+    }
+  }
+
   Widget _buildThemeRow(Map<String, dynamic> theme, bool isPhone) {
     final id = theme['id'] as String;
     final label = theme['label'] as String;
     final builtin = theme['builtin'] as bool;
     final isDefault = theme['isDefault'] as bool;
     final active = theme['active'] as bool;
+    final style = theme['style'] as String?;
+    final description = (theme['description'] as String? ?? '').trim();
     final canDelete = !builtin && !isDefault;
 
     return Padding(
@@ -1220,36 +1235,50 @@ class _SystemSettingsPageState extends State<SystemSettingsPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     Text(label, style: const TextStyle(fontWeight: FontWeight.w600)),
-                    if (builtin) ...[
-                      const SizedBox(width: 6),
+                    if (style != null && style.isNotEmpty)
                       Chip(
-                        label: const Text('内置', style: TextStyle(fontSize: 10)),
+                        label: Text(
+                          _themeStyleLabel(style),
+                          style: const TextStyle(fontSize: 10),
+                        ),
                         visualDensity: VisualDensity.compact,
                         padding: EdgeInsets.zero,
                       ),
-                    ],
-                    if (isDefault) ...[
-                      const SizedBox(width: 6),
-                      Chip(
-                        label: const Text('默认', style: TextStyle(fontSize: 10)),
+                    if (builtin)
+                      const Chip(
+                        label: Text('内置', style: TextStyle(fontSize: 10)),
                         visualDensity: VisualDensity.compact,
                         padding: EdgeInsets.zero,
                       ),
-                    ],
-                    if (active) ...[
-                      const SizedBox(width: 6),
+                    if (isDefault)
+                      const Chip(
+                        label: Text('默认', style: TextStyle(fontSize: 10)),
+                        visualDensity: VisualDensity.compact,
+                        padding: EdgeInsets.zero,
+                      ),
+                    if (active)
                       Chip(
                         label: const Text('当前', style: TextStyle(fontSize: 10, color: Colors.white)),
                         backgroundColor: Theme.of(context).colorScheme.primary,
                         visualDensity: VisualDensity.compact,
                         padding: EdgeInsets.zero,
                       ),
-                    ],
                   ],
                 ),
+                if (description.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 2),
+                    child: Text(
+                      description,
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ),
                 Text(
                   builtin ? '/assets/css/themes/$id.css' : (theme['cssUrl'] as String? ?? '/uploads/themes/$id.css'),
                   style: Theme.of(context).textTheme.bodySmall?.copyWith(
