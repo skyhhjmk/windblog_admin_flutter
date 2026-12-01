@@ -140,6 +140,9 @@ class _ConfigDynamicFormState extends State<ConfigDynamicForm> {
   }
 
   Widget _buildField(UISchemaField field) {
+    if (field.widget == 'hidden_json') {
+      return const SizedBox.shrink();
+    }
     return Padding(
       padding: const EdgeInsets.only(bottom: 16),
       child: _buildWidget(field),
@@ -148,6 +151,8 @@ class _ConfigDynamicFormState extends State<ConfigDynamicForm> {
 
   Widget _buildWidget(UISchemaField field) {
     switch (field.widget) {
+      case 'hidden_json':
+        return const SizedBox.shrink();
       case 'switch':
         return SwitchListTile(
           title: Text(field.label),

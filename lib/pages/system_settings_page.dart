@@ -129,7 +129,7 @@ class _SystemSettingsPageState extends State<SystemSettingsPage> {
   Future<void> _activateTheme(String id) async {
     try {
       await widget.api.activateTheme(id);
-      await _loadThemes();
+      await _load();
     } catch (e) {
       if (mounted) setState(() => _themeError = '$e');
     }
@@ -157,16 +157,26 @@ class _SystemSettingsPageState extends State<SystemSettingsPage> {
     try {
       final picked = await FilePicker.pickFiles(
         type: FileType.custom,
-        allowedExtensions: ['css'],
+        allowedExtensions: [
+          'css',
+          'zip',
+          'tar.gz',
+          'tgz',
+          'tar.xz',
+          'tar.zst',
+          'tzst',
+        ],
         withData: true,
       );
       if (picked == null || picked.files.single.bytes == null) {
         if (mounted) setState(() => _uploadingTheme = null);
         return;
       }
+      final file = picked.files.single;
       await widget.api.uploadTheme(
         id: id,
-        bytes: picked.files.single.bytes!,
+        bytes: file.bytes!,
+        filename: file.name,
       );
       await _loadThemes();
       if (mounted) setState(() => _uploadThemeId = '');
@@ -1149,7 +1159,7 @@ class _SystemSettingsPageState extends State<SystemSettingsPage> {
             ),
             const SizedBox(height: 16),
             Text(
-              '上传主题（WordPress 风格：放置 themes/{id}.css）',
+              '上传主题包（CSS / zip / tar.gz / tar.xz / tar.zst，支持目录包裹与 theme.json 排版参数）',
               style: Theme.of(context).textTheme.bodySmall,
             ),
             const SizedBox(height: 8),
@@ -1177,13 +1187,13 @@ class _SystemSettingsPageState extends State<SystemSettingsPage> {
                           height: 16,
                           child: CircularProgressIndicator(strokeWidth: 2),
                         ),
-                  label: Text(_uploadingTheme == null ? '上传 CSS' : '上传中'),
+                  label: Text(_uploadingTheme == null ? '上传' : '上传中'),
                 ),
               ],
             ),
             const SizedBox(height: 8),
             Text(
-              '默认主题（dark）与内置主题不可删除；主题样式文件缺失时自动回退默认主题。',
+              '默认主题（default）与内置主题不可删除；主题样式文件缺失时自动回退默认主题。访客在当前主题内切换深浅模式。',
               style: Theme.of(context).textTheme.bodySmall?.copyWith(
                     color: Theme.of(context).colorScheme.onSurfaceVariant,
                   ),

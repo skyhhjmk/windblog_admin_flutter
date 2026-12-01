@@ -2537,10 +2537,12 @@ class AdminApiClient {
     return list.map((e) => _map(e)).toList();
   }
 
-  /// 上传主题 CSS（multipart：id + file）。
+  /// 上传主题包（CSS 文件或 zip/tar.gz/tar.xz/tar.zst 主题包）。
+  /// [filename] 决定后端按包解压还是按裸 CSS 写入。
   Future<Map<String, dynamic>> uploadTheme({
     required String id,
     required Uint8List bytes,
+    String? filename,
   }) async {
     final uri = Uri.parse('$baseUrl/api/admin/settings/themes/upload');
     final response = await _sendWithSessionRecovery(
@@ -2549,8 +2551,10 @@ class AdminApiClient {
         final request = http.MultipartRequest('POST', uri);
         request.headers.addAll(_headers(true, json: false));
         request.files.add(http.MultipartFile.fromBytes('id', utf8.encode(id)));
+        final name = filename ?? '$id.css';
         request.files.add(http.MultipartFile.fromBytes('file', bytes,
-            filename: '$id.css', contentType: MediaType('text', 'css')));
+            filename: name,
+            contentType: _contentTypeForThemeFile(name)));
         return http.Response.fromStream(await request.send());
       },
       authFailureAsSessionExpired: true,
@@ -2570,6 +2574,20 @@ class AdminApiClient {
       body: const {},
       idempotencyKey: _newIdempotencyKey(),
     );
+  }
+
+  MediaType _contentTypeForThemeFile(String filename) {
+    final lower = filename.toLowerCase();
+    if (lower.endsWith('.css')) return MediaType('text', 'css');
+    if (lower.endsWith('.zip')) return MediaType('application', 'zip');
+    if (lower.endsWith('.tar.gz') || lower.endsWith('.tgz')) {
+      return MediaType('application', 'gzip');
+    }
+    if (lower.endsWith('.tar.xz')) return MediaType('application', 'x-xz');
+    if (lower.endsWith('.tar.zst') || lower.endsWith('.tzst')) {
+      return MediaType('application', 'zstd');
+    }
+    return MediaType('application', 'octet-stream');
   }
 
   Future<Map<String, dynamic>> getElasticsearchStatus() async {
