@@ -3867,6 +3867,26 @@ class AdminApiClient {
       client.close();
     }
   }
+
+  Future<Uint8List> fetchBytesResource(String rawUrl) async {
+    final fullUrl = normalizeUrl(rawUrl);
+    if (fullUrl.isEmpty) {
+      throw Exception('空的资源 URL');
+    }
+    final uri = Uri.parse(fullUrl);
+    final client = createAdminHttpClient();
+    try {
+      final response = await client
+          .get(uri, headers: _headers(false, json: false))
+          .timeout(const Duration(seconds: 60));
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        throw Exception('加载资源失败 (HTTP ${response.statusCode})');
+      }
+      return Uint8List.fromList(response.bodyBytes);
+    } finally {
+      client.close();
+    }
+  }
 }
 
 class InstallationRequiredException implements Exception {

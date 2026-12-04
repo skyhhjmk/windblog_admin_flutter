@@ -42,6 +42,7 @@ dependencies:
   markdown: ^7.3.1
   file_picker: 12.0.0-beta.3
   mime: ^2.0.0
+  archive: ^4.0.9
   pdf: ^3.12.0
   flutter_markdown_plus: ^1.0.7
   diff_match_patch: ^0.4.1

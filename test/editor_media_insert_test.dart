@@ -1,3 +1,4 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:windblog_admin_flutter/data/models.dart';
 import 'package:windblog_admin_flutter/main.dart';
@@ -129,5 +130,72 @@ void main() {
     final outlineAnalysis = analyzeMarkdownOutline(block);
     final stats = outlineAnalysis['stats'] as Map<String, int>;
     expect(stats.containsKey('asciinema-player'), isFalse);
+  });
+
+  test('detects 3D model files accurately and builds model-3d block', () {
+    expect(is3dModelFileName('robot.glb'), isTrue);
+    expect(is3dModelFileName('/uploads/scene.GLTF?v=2#mesh'), isTrue);
+    expect(is3dModelFileName('part.obj'), isTrue);
+    expect(is3dModelFileName('bracket.stl'), isTrue);
+    expect(is3dModelFileName('plate.3mf'), isTrue);
+    expect(is3dModelFileName('/uploads/bambu_part.3MF?v=1'), isTrue);
+    expect(is3dModelFileName('image.png'), isFalse);
+
+    expect(model3dMimeType('robot.glb'), 'model/gltf-binary');
+    expect(model3dMimeType('scene.gltf'), 'model/gltf+json');
+    expect(model3dMimeType('part.obj'), 'model/obj');
+    expect(model3dMimeType('bracket.stl'), 'model/stl');
+    expect(model3dMimeType('plate.3mf'), 'model/3mf');
+
+    final block = model3dBlockMarkdown(
+      src: '/uploads/robot.glb',
+      title: '机械臂模型',
+      poster: '/uploads/robot.webp',
+      height: 520,
+      autoRotate: true,
+      cameraControls: true,
+      wireframe: true,
+      background: '#111827',
+    );
+    expect(block, contains('::: model-3d'));
+    expect(block, contains('src="/uploads/robot.glb"'));
+    expect(block, contains('title="机械臂模型"'));
+    expect(block, contains('poster="/uploads/robot.webp"'));
+    expect(block, contains('height=520'));
+    expect(block, contains('autoRotate=true'));
+    expect(block, contains('wireframe=true'));
+    expect(block, contains('background="#111827"'));
+    expect(block, contains('[机械臂模型](/uploads/robot.glb)'));
+    expect(block, contains('::: /model-3d'));
+
+    final outlineAnalysis = analyzeMarkdownOutline(block);
+    final stats = outlineAnalysis['stats'] as Map<String, int>;
+    expect(stats.containsKey('model-3d'), isFalse);
+  });
+
+  testWidgets('renders model-3d container into Model3dPreviewCard', (
+    tester,
+  ) async {
+    const markdown = '''
+::: model-3d {src="/uploads/robot.glb", title="机械臂模型", height=520, autoRotate=true, wireframe=true}
+[机械臂模型](/uploads/robot.glb)
+::: /model-3d
+''';
+
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: ArticlePreviewMarkdown(data: markdown),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byType(Model3dPreviewCard), findsOneWidget);
+    expect(find.text('3D · GLB'), findsOneWidget);
+    expect(find.text('机械臂模型'), findsOneWidget);
+    expect(find.text('交互式 3D 预览'), findsOneWidget);
   });
 }

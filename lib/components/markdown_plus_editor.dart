@@ -142,6 +142,93 @@ String asciinemaBlockMarkdown({
   return '\n::: asciinema-player {${attrs.join(', ')}}\n[$safeLinkTitle]($cleanSrc)\n::: /asciinema-player\n';
 }
 
+/// How a detected 3D model file (`.glb`/`.gltf`/`.obj`/`.stl`) should be inserted.
+enum Model3dInsertMode {
+  /// Insert as a `::: model-3d` interactive 3D viewer block.
+  model3dBlock,
+
+  /// Insert as a regular Markdown file download link `[name](url)`.
+  normalLink,
+}
+
+const Set<String> _supported3dModelExtensions = {'glb', 'gltf', 'obj', 'stl', '3mf'};
+
+/// Returns `true` when [nameOrUrl] has a supported 3D model extension.
+bool is3dModelFileName(String? nameOrUrl) {
+  if (nameOrUrl == null || nameOrUrl.trim().isEmpty) return false;
+  var clean = nameOrUrl.trim();
+  final hashIdx = clean.indexOf('#');
+  if (hashIdx >= 0) clean = clean.substring(0, hashIdx);
+  final queryIdx = clean.indexOf('?');
+  if (queryIdx >= 0) clean = clean.substring(0, queryIdx);
+  final dotIdx = clean.lastIndexOf('.');
+  if (dotIdx < 0 || dotIdx == clean.length - 1) return false;
+  return _supported3dModelExtensions.contains(
+    clean.substring(dotIdx + 1).toLowerCase(),
+  );
+}
+
+/// Resolves a standard MIME type for a 3D model filename.
+String model3dMimeType(String fileName) {
+  final lower = fileName.trim().toLowerCase();
+  if (lower.endsWith('.glb')) return 'model/gltf-binary';
+  if (lower.endsWith('.gltf')) return 'model/gltf+json';
+  if (lower.endsWith('.obj')) return 'model/obj';
+  if (lower.endsWith('.stl')) return 'model/stl';
+  if (lower.endsWith('.3mf')) return 'model/3mf';
+  return 'application/octet-stream';
+}
+
+/// Builds a `::: model-3d` Markdown block referencing [src].
+String model3dBlockMarkdown({
+  required String src,
+  String fallbackName = '',
+  String? title,
+  String? poster,
+  int height = 440,
+  bool autoRotate = true,
+  bool cameraControls = true,
+  bool wireframe = false,
+  String background = 'auto',
+}) {
+  final cleanSrc = src.trim();
+  if (cleanSrc.isEmpty) return '';
+
+  var resolvedTitle = (title ?? '').trim();
+  if (resolvedTitle.isEmpty) {
+    resolvedTitle = fallbackName.trim();
+  }
+  if (resolvedTitle.isEmpty) {
+    final segments = Uri.tryParse(cleanSrc)?.pathSegments;
+    if (segments != null && segments.isNotEmpty) {
+      resolvedTitle = segments.last;
+    }
+  }
+  if (resolvedTitle.isEmpty) {
+    resolvedTitle = 'model.glb';
+  }
+  final safeAttrTitle = resolvedTitle.replaceAll('"', r'\"');
+  final safeLinkTitle = _escapeMarkdownLinkText(resolvedTitle);
+  final clampedHeight = height.clamp(220, 900);
+  final cleanPoster = (poster ?? '').trim();
+  final cleanBg = background.trim().isEmpty ? 'auto' : background.trim();
+
+  final attrs = <String>[
+    'src="$cleanSrc"',
+    'title="$safeAttrTitle"',
+    if (cleanPoster.isNotEmpty)
+      'poster="${cleanPoster.replaceAll('"', r'\"')}"',
+    if (clampedHeight != 440) 'height=$clampedHeight',
+    'autoRotate=$autoRotate',
+    if (!cameraControls) 'cameraControls=false',
+    if (wireframe) 'wireframe=true',
+    if (cleanBg.toLowerCase() != 'auto')
+      'background="${cleanBg.replaceAll('"', r'\"')}"',
+  ];
+
+  return '\n::: model-3d {${attrs.join(', ')}}\n[$safeLinkTitle]($cleanSrc)\n::: /model-3d\n';
+}
+
 /// Pure document analysis deliberately kept outside the widget state.  `compute`
 /// can run it in a helper isolate on native targets, while the debounce at the
 /// call site still prevents a burst of keystrokes from repeatedly parsing the
@@ -170,10 +257,14 @@ Map<String, Object?> analyzeMarkdownOutline(String text) {
     if (match == null) continue;
 
     final level = match.group(1) ?? 'quick';
-    // Article references and asciinema players are content, not selectable reading levels.
+    // Article references, asciinema players and 3D model viewers are content, not selectable reading levels.
     if (level == 'article' ||
         level == 'asciinema-player' ||
-        level == 'asciinema') {
+        level == 'asciinema' ||
+        level == 'model-3d' ||
+        level == '3d-model' ||
+        level == 'model3d' ||
+        level == '3d') {
       continue;
     }
     String? group;
@@ -759,19 +850,55 @@ class _MarkdownPlusEditorState extends State<MarkdownPlusEditor>
     );
   }
 
+  Future<Model3dInsertMode?> _promptModel3dInsertMode(String fileName) {
+    return showDialog<Model3dInsertMode>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Row(
+          children: [
+            const Icon(Icons.view_in_ar, color: Colors.indigoAccent, size: 22),
+            const SizedBox(width: 8),
+            Expanded(child: Text('检测到 3D 模型文件：$fileName')),
+          ],
+        ),
+        content: const Text(
+          '检测到插入了 3D 模型文件（GLB / GLTF / OBJ / STL / 3MF）。\n是否将其作为交互式 3D 模型块插入文章？',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('取消'),
+          ),
+          OutlinedButton(
+            onPressed: () => Navigator.pop(ctx, Model3dInsertMode.normalLink),
+            child: const Text('作为普通链接插入'),
+          ),
+          FilledButton.icon(
+            onPressed: () => Navigator.pop(ctx, Model3dInsertMode.model3dBlock),
+            icon: const Icon(Icons.view_in_ar, size: 16),
+            label: const Text('作为 3D 模型块插入'),
+          ),
+        ],
+      ),
+    );
+  }
+
   Future<void> _uploadPastedFile(
     Uint8List bytes,
     String fileName,
     String mimeType, {
     String? marker,
     CastInsertMode? forcedCastMode,
+    Model3dInsertMode? forcedModel3dMode,
   }) async {
     if (!mounted) return;
 
     var uploadBytes = bytes;
     var uploadName = fileName;
+    var resolvedMimeType = mimeType;
     num? editedIdleTimeLimit;
     var insertAsAsciinema = false;
+    var insertAsModel3d = false;
 
     if (isAsciicastFileName(uploadName)) {
       final mode = forcedCastMode ?? await _promptCastInsertMode(uploadName);
@@ -799,9 +926,24 @@ class _MarkdownPlusEditorState extends State<MarkdownPlusEditor>
       } else if (mode == CastInsertMode.asciinemaBlock) {
         insertAsAsciinema = true;
       }
+    } else if (is3dModelFileName(uploadName)) {
+      final mode =
+          forcedModel3dMode ?? await _promptModel3dInsertMode(uploadName);
+      if (!mounted) return;
+      if (mode == null) {
+        if (marker != null) _replacePasteAnchor(marker, '');
+        return;
+      }
+      if (mode == Model3dInsertMode.model3dBlock) {
+        insertAsModel3d = true;
+      }
+      if (resolvedMimeType.trim().isEmpty ||
+          resolvedMimeType == 'application/octet-stream') {
+        resolvedMimeType = model3dMimeType(uploadName);
+      }
     }
 
-    final isImage = mimeType.toLowerCase().startsWith('image/');
+    final isImage = resolvedMimeType.toLowerCase().startsWith('image/');
     final placeholder = isImage
         ? '（图片上传处理中：$uploadName）'
         : '（文件上传处理中：$uploadName）';
@@ -819,7 +961,7 @@ class _MarkdownPlusEditorState extends State<MarkdownPlusEditor>
         api: widget.api,
         fileName: uploadName,
         bytes: uploadBytes,
-        mimeType: mimeType,
+        mimeType: resolvedMimeType,
         onMediaCompleted: (item) {
           if (!mounted) return;
           final reference = insertAsAsciinema
@@ -827,6 +969,11 @@ class _MarkdownPlusEditorState extends State<MarkdownPlusEditor>
                   src: markdownMediaUrl(item, preferWebp: false),
                   fallbackName: uploadName,
                   idleTimeLimit: editedIdleTimeLimit ?? 2,
+                )
+              : insertAsModel3d
+              ? model3dBlockMarkdown(
+                  src: markdownMediaUrl(item, preferWebp: false),
+                  fallbackName: uploadName,
                 )
               : _markdownReferenceForMedia(item, fallbackName: uploadName);
           if (item.processingStatus == 'COMPLETED' && reference.isNotEmpty) {
@@ -1463,6 +1610,20 @@ class _MarkdownPlusEditorState extends State<MarkdownPlusEditor>
             continue;
           }
         }
+        if (is3dModelFileName(item.fileName) || is3dModelFileName(item.url)) {
+          final mode = await _promptModel3dInsertMode(
+            item.fileName.isNotEmpty ? item.fileName : item.url,
+          );
+          if (!mounted || mode == null) continue;
+          if (mode == Model3dInsertMode.model3dBlock) {
+            final block = model3dBlockMarkdown(
+              src: markdownMediaUrl(item, preferWebp: false),
+              fallbackName: item.fileName,
+            );
+            if (block.isNotEmpty) _insertText(block, '\n');
+            continue;
+          }
+        }
         final reference = markdownMediaReference(
           item,
           fallbackName: item.fileName,
@@ -2094,6 +2255,353 @@ class _MarkdownPlusEditorState extends State<MarkdownPlusEditor>
     }
   }
 
+  Future<void> _insertOrEditModel3dBlock() async {
+    final srcCtrl = TextEditingController();
+    final titleCtrl = TextEditingController();
+    final posterCtrl = TextEditingController();
+    final heightCtrl = TextEditingController(text: '440');
+    final customBgCtrl = TextEditingController();
+    var bgPreset = 'auto';
+    var autoRotate = true;
+    var cameraControls = true;
+    var wireframe = false;
+    var uploading = false;
+
+    final notifications = AdminNotificationScope.of(context);
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        return StatefulBuilder(
+          builder: (dialogContext, setDialogState) {
+            Future<void> handleUploadLocalModel() async {
+              final picked = await FilePicker.pickFiles(
+                withData: true,
+                type: FileType.custom,
+                allowedExtensions: const ['glb', 'gltf', 'obj', 'stl', '3mf'],
+              );
+              if (picked == null || picked.files.isEmpty) return;
+              final file = picked.files.first;
+              final bytes = file.bytes;
+              if (bytes == null) return;
+              setDialogState(() => uploading = true);
+              try {
+                await notifications.uploadMediaWithNotification(
+                  api: widget.api,
+                  fileName: file.name,
+                  bytes: bytes,
+                  mimeType: model3dMimeType(file.name),
+                  onMediaCompleted: (item) {
+                    if (!dialogContext.mounted) return;
+                    setDialogState(() {
+                      srcCtrl.text = markdownMediaUrl(item, preferWebp: false);
+                      if (titleCtrl.text.trim().isEmpty) {
+                        titleCtrl.text = file.name;
+                      }
+                      uploading = false;
+                    });
+                  },
+                );
+              } catch (_) {
+                if (dialogContext.mounted) {
+                  setDialogState(() => uploading = false);
+                }
+              }
+            }
+
+            Future<void> handlePickModelFromLibrary() async {
+              final items = await showDialog<List<MediaItem>>(
+                context: dialogContext,
+                builder: (pickerCtx) => AlertDialog(
+                  title: const Text('从媒体库选择 3D 模型'),
+                  content: SizedBox(
+                    width: 680,
+                    height: 460,
+                    child: MediaLibraryPicker(
+                      api: widget.api,
+                      multiSelect: false,
+                      imageOnly: false,
+                    ),
+                  ),
+                  actions: [
+                    TextButton(
+                      onPressed: () => Navigator.pop(pickerCtx),
+                      child: const Text('取消'),
+                    ),
+                  ],
+                ),
+              );
+              if (!dialogContext.mounted || items == null || items.isEmpty) {
+                return;
+              }
+              final item = items.first;
+              setDialogState(() {
+                srcCtrl.text = markdownMediaUrl(item, preferWebp: false);
+                if (titleCtrl.text.trim().isEmpty &&
+                    item.fileName.trim().isNotEmpty) {
+                  titleCtrl.text = item.fileName;
+                }
+              });
+            }
+
+            Future<void> handlePickPosterFromLibrary() async {
+              final items = await showDialog<List<MediaItem>>(
+                context: dialogContext,
+                builder: (pickerCtx) => AlertDialog(
+                  title: const Text('选择 3D 模型封面图 (Poster)'),
+                  content: SizedBox(
+                    width: 680,
+                    height: 460,
+                    child: MediaLibraryPicker(
+                      api: widget.api,
+                      multiSelect: false,
+                      imageOnly: true,
+                    ),
+                  ),
+                  actions: [
+                    TextButton(
+                      onPressed: () => Navigator.pop(pickerCtx),
+                      child: const Text('取消'),
+                    ),
+                  ],
+                ),
+              );
+              if (!dialogContext.mounted || items == null || items.isEmpty) {
+                return;
+              }
+              setDialogState(() {
+                posterCtrl.text = markdownMediaUrl(items.first);
+              });
+            }
+
+            return AlertDialog(
+              title: const Row(
+                children: [
+                  Icon(Icons.view_in_ar, color: Colors.indigoAccent, size: 22),
+                  SizedBox(width: 8),
+                  Text('插入 3D 模型块'),
+                ],
+              ),
+              content: SizedBox(
+                width: 560,
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          FilledButton.tonalIcon(
+                            onPressed: uploading
+                                ? null
+                                : handleUploadLocalModel,
+                            icon: uploading
+                                ? const SizedBox(
+                                    width: 14,
+                                    height: 14,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                    ),
+                                  )
+                                : const Icon(Icons.upload_file, size: 16),
+                            label: Text(
+                              uploading
+                                  ? '上传处理中...'
+                                  : '上传本地 3D 模型 (.glb/.gltf/.obj/.stl/.3mf)',
+                            ),
+                          ),
+                          OutlinedButton.icon(
+                            onPressed: uploading
+                                ? null
+                                : handlePickModelFromLibrary,
+                            icon: const Icon(
+                              Icons.perm_media_outlined,
+                              size: 16,
+                            ),
+                            label: const Text('从媒体库选择'),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 14),
+                      TextField(
+                        controller: srcCtrl,
+                        decoration: const InputDecoration(
+                          labelText: '3D 模型路径或 URL *',
+                          hintText:
+                              '/uploads/robot.glb（支持 .glb / .gltf / .obj / .stl / .3mf）',
+                          border: OutlineInputBorder(),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: titleCtrl,
+                        decoration: const InputDecoration(
+                          labelText: '标题 (Title - 可选)',
+                          hintText: '例如：机械臂装配模型',
+                          border: OutlineInputBorder(),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: TextField(
+                              controller: posterCtrl,
+                              decoration: const InputDecoration(
+                                labelText: '封面预览图 (Poster - 可选，点击后按需加载)',
+                                hintText: '/uploads/model-poster.webp',
+                                border: OutlineInputBorder(),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          OutlinedButton.icon(
+                            onPressed: uploading
+                                ? null
+                                : handlePickPosterFromLibrary,
+                            icon: const Icon(Icons.image_outlined, size: 16),
+                            label: const Text('选图'),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: TextField(
+                              controller: heightCtrl,
+                              keyboardType: TextInputType.number,
+                              decoration: const InputDecoration(
+                                labelText: '视口高度 (px, 220-900)',
+                                border: OutlineInputBorder(),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: DropdownButtonFormField<String>(
+                              initialValue: bgPreset,
+                              decoration: const InputDecoration(
+                                labelText: '舞台背景 (background)',
+                                border: OutlineInputBorder(),
+                              ),
+                              items: const [
+                                DropdownMenuItem(
+                                  value: 'auto',
+                                  child: Text('自动跟随主题 (auto)'),
+                                ),
+                                DropdownMenuItem(
+                                  value: 'transparent',
+                                  child: Text('透明背景 (transparent)'),
+                                ),
+                                DropdownMenuItem(
+                                  value: '#0f172a',
+                                  child: Text('深邃灰蓝 (#0f172a)'),
+                                ),
+                                DropdownMenuItem(
+                                  value: '#111827',
+                                  child: Text('炭黑 (#111827)'),
+                                ),
+                                DropdownMenuItem(
+                                  value: '#f8fafc',
+                                  child: Text('浅灰白 (#f8fafc)'),
+                                ),
+                                DropdownMenuItem(
+                                  value: 'custom',
+                                  child: Text('自定义十六进制色值'),
+                                ),
+                              ],
+                              onChanged: (v) {
+                                if (v != null) {
+                                  setDialogState(() => bgPreset = v);
+                                }
+                              },
+                            ),
+                          ),
+                        ],
+                      ),
+                      if (bgPreset == 'custom') ...[
+                        const SizedBox(height: 12),
+                        TextField(
+                          controller: customBgCtrl,
+                          decoration: const InputDecoration(
+                            labelText: '自定义背景色 (#RRGGBB)',
+                            hintText: '#1e293b',
+                            border: OutlineInputBorder(),
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: 8),
+                      SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text('自动旋转展示 (autoRotate)'),
+                        value: autoRotate,
+                        onChanged: (v) => setDialogState(() => autoRotate = v),
+                      ),
+                      SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text('允许拖拽缩放旋转 (cameraControls)'),
+                        value: cameraControls,
+                        onChanged: (v) =>
+                            setDialogState(() => cameraControls = v),
+                      ),
+                      SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text('默认开启线框模式 (wireframe)'),
+                        value: wireframe,
+                        onChanged: (v) => setDialogState(() => wireframe = v),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(dialogContext, false),
+                  child: const Text('取消'),
+                ),
+                FilledButton(
+                  onPressed: uploading
+                      ? null
+                      : () => Navigator.pop(dialogContext, true),
+                  child: const Text('插入 3D 模型块'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+
+    if (saved != true || !mounted) return;
+    final src = srcCtrl.text.trim();
+    if (src.isEmpty) {
+      AdminFeedback.showSnackBar(
+        context,
+        const SnackBar(content: Text('请先填写或上传 3D 模型地址')),
+      );
+      return;
+    }
+    final parsedHeight = int.tryParse(heightCtrl.text.trim()) ?? 440;
+    final resolvedBg = bgPreset == 'custom'
+        ? (customBgCtrl.text.trim().isEmpty ? 'auto' : customBgCtrl.text.trim())
+        : bgPreset;
+    final block = model3dBlockMarkdown(
+      src: src,
+      title: titleCtrl.text.trim(),
+      poster: posterCtrl.text.trim(),
+      height: parsedHeight,
+      autoRotate: autoRotate,
+      cameraControls: cameraControls,
+      wireframe: wireframe,
+      background: resolvedBg,
+    );
+    if (block.isNotEmpty) {
+      _insertText(block);
+    }
+  }
+
   void _showSyntaxHints() {
     showDialog(
       context: context,
@@ -2125,6 +2633,10 @@ class _MarkdownPlusEditorState extends State<MarkdownPlusEditor>
                 _buildHintItem(
                   'Asciinema 终端录屏块',
                   '::: asciinema-player {src="/uploads/demo.cast", title="演示", idleTimeLimit=2, pauseOnMarkers=true}\n[演示](/uploads/demo.cast)\n::: /asciinema-player\n支持自动适配深浅色主题、标记自动暂停、倍速控制及一键查看最终结果。',
+                ),
+                _buildHintItem(
+                  '3D 模型交互块',
+                  '::: model-3d {src="/uploads/robot.glb", title="机械臂模型", height=440, autoRotate=true}\n[机械臂模型](/uploads/robot.glb)\n::: /model-3d\n支持 GLB / GLTF / OBJ / STL / 3MF，自动适配主题背景，支持旋转缩放、动画播放、线框模式与全屏查看。',
                 ),
                 _buildHintItem('文本高亮', '==被高亮的文字=='),
                 _buildHintItem('键盘按键', '[[Ctrl]] + [[C]]'),
@@ -2618,6 +3130,11 @@ class _MarkdownPlusEditorState extends State<MarkdownPlusEditor>
             icon: Icons.video_settings_outlined,
             tooltip: '打开 Asciicast 非线性编辑器 (NLE)',
             onPressed: _openStandaloneAsciicastEditor,
+          ),
+          _ToolbarButton(
+            icon: Icons.view_in_ar,
+            tooltip: '插入 3D 模型块',
+            onPressed: _insertOrEditModel3dBlock,
           ),
           _ToolbarButton(
             icon: Icons.storefront,
