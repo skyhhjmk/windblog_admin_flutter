@@ -740,6 +740,291 @@ class _EdgeNodesPageState extends State<EdgeNodesPage> {
   }
 }
 
+enum EdgeNodeInstallImageVariant {
+  nativeMicro('native-micro', 'native-micro（轻量推荐）', 'latest'),
+  native('native', 'native', 'latest-native'),
+  jvm('jvm', 'jvm', 'latest-jvm');
+
+  const EdgeNodeInstallImageVariant(
+    this.value,
+    this.displayLabel,
+    this.defaultTag,
+  );
+
+  final String value;
+  final String displayLabel;
+  final String defaultTag;
+}
+
+class EdgeNodeInstallScriptBuilder {
+  static const String defaultImageRepository =
+      'docker.io/hhjmk/windblog_quarkus';
+  static const int defaultHttpPort = 8081;
+
+  static String sanitizeNodeId(String rawNodeId) {
+    final trimmed = rawNodeId.trim();
+    if (trimmed.isEmpty) {
+      return 'edge-node-1';
+    }
+    final sanitized = trimmed
+        .replaceAll(RegExp(r'[^a-zA-Z0-9._-]+'), '-')
+        .replaceAll(RegExp(r'^-+|-+$'), '');
+    return sanitized.isEmpty ? 'edge-node-1' : sanitized;
+  }
+
+  static int? extractPortFromUrl(String rawUrl) {
+    final trimmed = rawUrl.trim();
+    if (trimmed.isEmpty) return null;
+    final normalized = trimmed.contains('://') ? trimmed : 'http://$trimmed';
+    final uri = Uri.tryParse(normalized);
+    if (uri == null || !uri.hasPort) return null;
+    if (uri.port > 0 && uri.port <= 65535) {
+      return uri.port;
+    }
+    return null;
+  }
+
+  static String _shellSingleQuote(String value) {
+    return "'${value.replaceAll("'", "'\"'\"'")}'";
+  }
+
+  static String _sanitizeSingleLine(String value) {
+    return value.replaceAll(RegExp(r'[\r\n]+'), ' ').trim();
+  }
+
+  static String build({
+    required String nodeId,
+    required BlogRegion region,
+    int httpPort = defaultHttpPort,
+    EdgeNodeInstallImageVariant imageVariant =
+        EdgeNodeInstallImageVariant.nativeMicro,
+    String? customImage,
+    String? targetUrl,
+    String? externalUrl,
+  }) {
+    final safeNodeId = sanitizeNodeId(nodeId);
+    final resolvedPort = (httpPort > 0 && httpPort <= 65535)
+        ? httpPort
+        : defaultHttpPort;
+    final trimmedCustomImage = _sanitizeSingleLine(customImage ?? '');
+    final resolvedImage = trimmedCustomImage.isNotEmpty
+        ? trimmedCustomImage
+        : '$defaultImageRepository:${imageVariant.defaultTag}';
+    final trimmedExternal = _sanitizeSingleLine(externalUrl ?? '');
+    final trimmedTarget = _sanitizeSingleLine(targetUrl ?? '');
+    final resolvedPublicUrl = trimmedExternal.isNotEmpty
+        ? trimmedExternal
+        : (trimmedTarget.isNotEmpty
+              ? trimmedTarget
+              : 'http://127.0.0.1:$resolvedPort');
+    final cookieSecure = resolvedPublicUrl.toLowerCase().startsWith('https://');
+    final containerPrefix = 'windblog-edge-$safeNodeId';
+    final installDir = './windblog-edge-$safeNodeId';
+
+    final buffer = StringBuffer()
+      ..writeln('#!/usr/bin/env bash')
+      ..writeln('set -Eeuo pipefail')
+      ..writeln()
+      ..writeln('INSTALL_DIR=${_shellSingleQuote(installDir)}')
+      ..writeln('NODE_ID=${_shellSingleQuote(safeNodeId)}')
+      ..writeln('NODE_REGION=${_shellSingleQuote(region.code)}')
+      ..writeln('EDGE_APP_HTTP_PORT=$resolvedPort')
+      ..writeln('WINDBLOG_EDGE_IMAGE=${_shellSingleQuote(resolvedImage)}')
+      ..writeln(
+        'WINDBLOG_SITE_PUBLIC_URL=${_shellSingleQuote(resolvedPublicUrl)}',
+      )
+      ..writeln('COOKIE_SECURE=${cookieSecure ? 'true' : 'false'}')
+      ..writeln()
+      ..writeln(
+        'if command -v docker >/dev/null 2>&1 && docker compose version >/dev/null 2>&1; then',
+      )
+      ..writeln('  compose=(docker compose)')
+      ..writeln(
+        'elif command -v podman >/dev/null 2>&1 && podman compose version >/dev/null 2>&1; then',
+      )
+      ..writeln('  compose=(podman compose)')
+      ..writeln('elif command -v docker-compose >/dev/null 2>&1; then')
+      ..writeln('  compose=(docker-compose)')
+      ..writeln('else')
+      ..writeln('  echo "需要 Docker Compose 或 Podman Compose。" >&2')
+      ..writeln('  exit 1')
+      ..writeln('fi')
+      ..writeln()
+      ..writeln('gen_secret() {')
+      ..writeln('  if command -v openssl >/dev/null 2>&1; then')
+      ..writeln('    openssl rand -hex 32')
+      ..writeln('  else')
+      ..writeln('    cat /proc/sys/kernel/random/uuid | tr -d "-"')
+      ..writeln('  fi')
+      ..writeln('}')
+      ..writeln()
+      ..writeln('mkdir -p "\${INSTALL_DIR}"')
+      ..writeln('cd "\${INSTALL_DIR}"')
+      ..writeln(
+        'mkdir -p data/uploads data/wesp-blocks data/wesp-config data/rsa-keys',
+      )
+      ..writeln(
+        'chmod 700 data/uploads data/wesp-blocks data/wesp-config data/rsa-keys',
+      )
+      ..writeln()
+      ..writeln('if [[ ! -f .env ]]; then')
+      ..writeln('  umask 077')
+      ..writeln('  EDGE_DB_PASSWORD="\$(gen_secret)"')
+      ..writeln('  EDGE_REDIS_PASSWORD="\$(gen_secret)"')
+      ..writeln('  cat > .env <<EOF')
+      ..writeln('EDGE_NODE_ID=\${NODE_ID}')
+      ..writeln('WINDBLOG_NODE_ID=\${NODE_ID}')
+      ..writeln('EDGE_NODE_REGION=\${NODE_REGION}')
+      ..writeln('WINDBLOG_NODE_ROLE=edge')
+      ..writeln('QUARKUS_PROFILE=edge')
+      ..writeln('WINDBLOG_EDGE_LIGHTWEIGHT=true')
+      ..writeln('WINDBLOG_EDGE_IMAGE=\${WINDBLOG_EDGE_IMAGE}')
+      ..writeln('WINDBLOG_EDGE_IMAGE_VARIANT=${imageVariant.value}')
+      ..writeln('EDGE_APP_HTTP_PORT=\${EDGE_APP_HTTP_PORT}')
+      ..writeln('WINDBLOG_SITE_PUBLIC_URL=\${WINDBLOG_SITE_PUBLIC_URL}')
+      ..writeln('CORS_ORIGINS=\${WINDBLOG_SITE_PUBLIC_URL}')
+      ..writeln('COOKIE_SECURE=\${COOKIE_SECURE}')
+      ..writeln('WINDBLOG_WESP_ENABLED=true')
+      ..writeln('WINDBLOG_WESP_CONFIG_FILE=/work/wesp-config/wesp-config.json')
+      ..writeln('WINDBLOG_WESP_BLOCK_STORE=/work/wesp-blocks')
+      ..writeln('MEDIA_UPLOAD_DIR=/work/uploads')
+      ..writeln('WINDBLOG_OUTBOX_ENABLED=false')
+      ..writeln('WIND_BLOG_MEDIA_VIRUS_SCAN_ENABLED=false')
+      ..writeln('WIND_BLOG_MEDIA_VIRUS_SCAN_REQUIRED=false')
+      ..writeln('WINDBLOG_STORAGE_METRICS_ENABLED=false')
+      ..writeln('WINDBLOG_LOG_COMPRESSION_ENABLED=false')
+      ..writeln('QUARKUS_LOG_FILE_ENABLED=false')
+      ..writeln('EDGE_DB_IMAGE=postgres:18-alpine')
+      ..writeln('EDGE_DB_USER=windblog')
+      ..writeln('EDGE_DB_PASSWORD=\${EDGE_DB_PASSWORD}')
+      ..writeln('EDGE_DB_NAME=windblog_edge')
+      ..writeln(
+        'EDGE_DATASOURCE_URL=jdbc:postgresql://edge-db:5432/windblog_edge',
+      )
+      ..writeln('EDGE_REDIS_PASSWORD=\${EDGE_REDIS_PASSWORD}')
+      ..writeln(
+        'EDGE_REDIS_URL=redis://:\${EDGE_REDIS_PASSWORD}@edge-redis:6379',
+      )
+      ..writeln('ADMIN_JWT_SECRET=\$(gen_secret)')
+      ..writeln('USER_JWT_SECRET=\$(gen_secret)')
+      ..writeln('SECURITY_EVENT_HASH_SECRET=\$(gen_secret)')
+      ..writeln('GRAFANA_JWT_SECRET=\$(gen_secret)')
+      ..writeln('EOF')
+      ..writeln('fi')
+      ..writeln()
+      ..writeln("cat > docker-compose.yml <<'EOF'")
+      ..writeln('services:')
+      ..writeln('  edge-db:')
+      ..writeln('    container_name: $containerPrefix-db')
+      ..writeln('    image: \${EDGE_DB_IMAGE:-postgres:18-alpine}')
+      ..writeln('    restart: unless-stopped')
+      ..writeln('    cpus: "0.50"')
+      ..writeln('    mem_limit: 256m')
+      ..writeln('    networks:')
+      ..writeln('      - app-network')
+      ..writeln('    environment:')
+      ..writeln('      POSTGRES_USER: \${EDGE_DB_USER}')
+      ..writeln('      POSTGRES_PASSWORD: \${EDGE_DB_PASSWORD}')
+      ..writeln('      POSTGRES_DB: \${EDGE_DB_NAME}')
+      ..writeln('    volumes:')
+      ..writeln('      - edge-db-data-$safeNodeId:/var/lib/postgresql')
+      ..writeln('    healthcheck:')
+      ..writeln(
+        '      test: ["CMD-SHELL", "pg_isready -U \$\$POSTGRES_USER -d \$\$POSTGRES_DB"]',
+      )
+      ..writeln('      interval: 10s')
+      ..writeln('      timeout: 5s')
+      ..writeln('      retries: 5')
+      ..writeln()
+      ..writeln('  edge-redis:')
+      ..writeln('    container_name: $containerPrefix-redis')
+      ..writeln('    image: redis:8-alpine')
+      ..writeln('    restart: unless-stopped')
+      ..writeln('    cpus: "0.25"')
+      ..writeln('    mem_limit: 96m')
+      ..writeln('    networks:')
+      ..writeln('      - app-network')
+      ..writeln('    volumes:')
+      ..writeln('      - edge-redis-data-$safeNodeId:/data')
+      ..writeln('    environment:')
+      ..writeln('      REDIS_PASSWORD: \${EDGE_REDIS_PASSWORD}')
+      ..writeln(
+        '    command: ["redis-server", "--appendonly", "yes", "--bind", "0.0.0.0", "--requirepass", "\${EDGE_REDIS_PASSWORD}"]',
+      )
+      ..writeln('    healthcheck:')
+      ..writeln(
+        '      test: ["CMD-SHELL", "redis-cli -a \\"\$\$REDIS_PASSWORD\\" ping | grep PONG"]',
+      )
+      ..writeln('      interval: 10s')
+      ..writeln('      timeout: 5s')
+      ..writeln('      retries: 5')
+      ..writeln()
+      ..writeln('  edge-node:')
+      ..writeln('    container_name: $containerPrefix-node')
+      ..writeln('    image: \${WINDBLOG_EDGE_IMAGE}')
+      ..writeln('    restart: unless-stopped')
+      ..writeln('    cpus: "1.00"')
+      ..writeln('    mem_limit: 384m')
+      ..writeln(
+        '    user: "\${EDGE_RUNTIME_UID:-1000}:\${EDGE_RUNTIME_GID:-1000}"',
+      )
+      ..writeln('    networks:')
+      ..writeln('      - app-network')
+      ..writeln('    ports:')
+      ..writeln('      - "\${EDGE_APP_HTTP_PORT}:8081"')
+      ..writeln('    volumes:')
+      ..writeln('      - ./data/uploads:/work/uploads')
+      ..writeln('      - ./data/wesp-blocks:/work/wesp-blocks')
+      ..writeln('      - ./data/wesp-config:/work/wesp-config')
+      ..writeln('      - ./data/rsa-keys:/work/rsa_keys')
+      ..writeln('    env_file:')
+      ..writeln('      - .env')
+      ..writeln('    environment:')
+      ..writeln('      - QUARKUS_HTTP_PORT=8081')
+      ..writeln('      - QUARKUS_DATASOURCE_JDBC_URL=\${EDGE_DATASOURCE_URL}')
+      ..writeln('      - QUARKUS_DATASOURCE_USERNAME=\${EDGE_DB_USER}')
+      ..writeln('      - QUARKUS_DATASOURCE_PASSWORD=\${EDGE_DB_PASSWORD}')
+      ..writeln('      - QUARKUS_REDIS_HOSTS=\${EDGE_REDIS_URL}')
+      ..writeln('    depends_on:')
+      ..writeln('      edge-db:')
+      ..writeln('        condition: service_healthy')
+      ..writeln('      edge-redis:')
+      ..writeln('        condition: service_healthy')
+      ..writeln()
+      ..writeln('networks:')
+      ..writeln('  app-network:')
+      ..writeln('    driver: bridge')
+      ..writeln()
+      ..writeln('volumes:')
+      ..writeln('  edge-db-data-$safeNodeId:')
+      ..writeln('  edge-redis-data-$safeNodeId:')
+      ..writeln('EOF')
+      ..writeln()
+      ..writeln('export EDGE_RUNTIME_UID="\${EDGE_RUNTIME_UID:-\$(id -u)}"')
+      ..writeln('export EDGE_RUNTIME_GID="\${EDGE_RUNTIME_GID:-\$(id -g)}"')
+      ..writeln('"\${compose[@]}" pull edge-db edge-redis edge-node')
+      ..writeln('"\${compose[@]}" up -d --remove-orphans')
+      ..writeln()
+      ..writeln('if command -v curl >/dev/null 2>&1; then')
+      ..writeln('  for _ in \$(seq 1 60); do')
+      ..writeln(
+        '    if curl -fsS --max-time 3 "http://127.0.0.1:\${EDGE_APP_HTTP_PORT}/q/health/ready" >/dev/null; then',
+      )
+      ..writeln('      echo "边缘节点已就绪: http://127.0.0.1:\${EDGE_APP_HTTP_PORT}"')
+      ..writeln('      echo "请先完成该节点的管理员初始化，再返回主节点弹窗点击“测试连接”完成 WESP 接入。"')
+      ..writeln('      exit 0')
+      ..writeln('    fi')
+      ..writeln('    sleep 2')
+      ..writeln('  done')
+      ..writeln('  echo "边缘节点健康检查超时，请检查容器日志。" >&2')
+      ..writeln('  "\${compose[@]}" logs --tail 80 edge-node >&2 || true')
+      ..writeln('  exit 1')
+      ..writeln('fi');
+
+    return buffer.toString();
+  }
+}
+
 class _AddEdgeNodeDialog extends StatefulWidget {
   const _AddEdgeNodeDialog({required this.api});
 
@@ -756,13 +1041,39 @@ class _AddEdgeNodeDialogState extends State<_AddEdgeNodeDialog> {
   late final TextEditingController _externalController;
   late final TextEditingController _usernameController;
   late final TextEditingController _passwordController;
+  late final TextEditingController _installPortController;
+  late final TextEditingController _customImageController;
 
   BlogRegion _selectedRegion = BlogRegion.global;
+  EdgeNodeInstallImageVariant _imageVariant =
+      EdgeNodeInstallImageVariant.nativeMicro;
   int _phase = 0;
   bool _loading = false;
+  bool _showInstallPreview = true;
+  bool _portEditedManually = false;
+  bool _copiedScript = false;
+  Timer? _copiedResetTimer;
   String? _reachableUrl;
 
   bool get _probing => _phase == 0;
+
+  int get _resolvedInstallPort {
+    final parsed = int.tryParse(_installPortController.text.trim());
+    if (parsed != null && parsed > 0 && parsed <= 65535) {
+      return parsed;
+    }
+    return EdgeNodeInstallScriptBuilder.defaultHttpPort;
+  }
+
+  String get _generatedInstallScript => EdgeNodeInstallScriptBuilder.build(
+    nodeId: _idController.text,
+    region: _selectedRegion,
+    httpPort: _resolvedInstallPort,
+    imageVariant: _imageVariant,
+    customImage: _customImageController.text,
+    targetUrl: _targetController.text,
+    externalUrl: _externalController.text,
+  );
 
   @override
   void initState() {
@@ -773,16 +1084,69 @@ class _AddEdgeNodeDialogState extends State<_AddEdgeNodeDialog> {
     _externalController = TextEditingController();
     _usernameController = TextEditingController();
     _passwordController = TextEditingController();
+    _installPortController = TextEditingController(
+      text: EdgeNodeInstallScriptBuilder.defaultHttpPort.toString(),
+    );
+    _customImageController = TextEditingController();
+
+    _idController.addListener(_onInstallConfigChanged);
+    _targetController.addListener(_onTargetUrlChanged);
+    _externalController.addListener(_onInstallConfigChanged);
+    _installPortController.addListener(_onInstallConfigChanged);
+    _customImageController.addListener(_onInstallConfigChanged);
+  }
+
+  void _onInstallConfigChanged() {
+    if (!mounted) return;
+    setState(() {});
+  }
+
+  void _onTargetUrlChanged() {
+    if (!_portEditedManually) {
+      final extractedPort = EdgeNodeInstallScriptBuilder.extractPortFromUrl(
+        _targetController.text,
+      );
+      if (extractedPort != null &&
+          _installPortController.text.trim() != extractedPort.toString()) {
+        _installPortController.text = extractedPort.toString();
+      }
+    }
+    _onInstallConfigChanged();
+  }
+
+  Future<void> _copyInstallScript() async {
+    final script = _generatedInstallScript;
+    await Clipboard.setData(ClipboardData(text: script));
+    _copiedResetTimer?.cancel();
+    if (!mounted) return;
+    setState(() => _copiedScript = true);
+    _copiedResetTimer = Timer(const Duration(seconds: 2), () {
+      if (mounted) {
+        setState(() => _copiedScript = false);
+      }
+    });
+    AdminFeedback.showSnackBar(
+      context,
+      const SnackBar(content: Text('安装脚本已复制到剪贴板')),
+    );
   }
 
   @override
   void dispose() {
+    _copiedResetTimer?.cancel();
+    _idController.removeListener(_onInstallConfigChanged);
+    _targetController.removeListener(_onTargetUrlChanged);
+    _externalController.removeListener(_onInstallConfigChanged);
+    _installPortController.removeListener(_onInstallConfigChanged);
+    _customImageController.removeListener(_onInstallConfigChanged);
     _idController.dispose();
     _nameController.dispose();
     _targetController.dispose();
     _externalController.dispose();
     _usernameController.dispose();
     _passwordController.dispose();
+    _installPortController.dispose();
+    _customImageController.dispose();
     super.dispose();
   }
 
@@ -861,12 +1225,152 @@ class _AddEdgeNodeDialogState extends State<_AddEdgeNodeDialog> {
     }
   }
 
+  Widget _buildInstallScriptSection(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final script = _generatedInstallScript;
+
+    return Container(
+      key: const Key('edge_node_install_script_section'),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: colorScheme.surfaceContainerLowest,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: colorScheme.outlineVariant),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.terminal, size: 18, color: colorScheme.primary),
+              const SizedBox(width: 8),
+              const Expanded(
+                child: Text(
+                  '边缘节点安装脚本',
+                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                ),
+              ),
+              FilledButton.tonalIcon(
+                key: const Key('copy_edge_install_script_button'),
+                onPressed: _copyInstallScript,
+                icon: Icon(_copiedScript ? Icons.check : Icons.copy, size: 16),
+                label: Text(_copiedScript ? '已复制' : '一键复制安装脚本'),
+              ),
+              const SizedBox(width: 4),
+              IconButton(
+                key: const Key('toggle_edge_install_script_preview_button'),
+                tooltip: _showInstallPreview ? '收起安装命令预览' : '展开安装命令预览',
+                onPressed: () {
+                  setState(() => _showInstallPreview = !_showInstallPreview);
+                },
+                icon: Icon(
+                  _showInstallPreview ? Icons.expand_less : Icons.expand_more,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            '若目标服务器尚未部署边缘节点，可先复制以下脚本在目标服务器执行；就绪并初始化管理员后，再点击“测试连接”接入。',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: colorScheme.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                flex: 3,
+                child: DropdownButtonFormField<EdgeNodeInstallImageVariant>(
+                  key: const Key('edge_install_variant_dropdown'),
+                  initialValue: _imageVariant,
+                  decoration: const InputDecoration(
+                    labelText: '镜像变体',
+                    isDense: true,
+                  ),
+                  items: EdgeNodeInstallImageVariant.values
+                      .map(
+                        (variant) => DropdownMenuItem(
+                          value: variant,
+                          child: Text(variant.displayLabel),
+                        ),
+                      )
+                      .toList(),
+                  onChanged: (value) {
+                    if (value != null) {
+                      setState(() => _imageVariant = value);
+                    }
+                  },
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                flex: 2,
+                child: TextField(
+                  key: const Key('edge_install_port_field'),
+                  controller: _installPortController,
+                  decoration: const InputDecoration(
+                    labelText: '监听端口',
+                    isDense: true,
+                  ),
+                  keyboardType: TextInputType.number,
+                  onChanged: (_) => _portEditedManually = true,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          TextField(
+            key: const Key('edge_install_custom_image_field'),
+            controller: _customImageController,
+            decoration: InputDecoration(
+              labelText: '自定义镜像（可选）',
+              hintText:
+                  '${EdgeNodeInstallScriptBuilder.defaultImageRepository}:${_imageVariant.defaultTag}',
+              isDense: true,
+            ),
+          ),
+          if (_showInstallPreview) ...[
+            const SizedBox(height: 10),
+            Container(
+              key: const Key('edge_node_install_script_preview'),
+              width: double.infinity,
+              constraints: const BoxConstraints(maxHeight: 220),
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: colorScheme.surfaceContainerHighest,
+                borderRadius: BorderRadius.circular(6),
+                border: Border.all(
+                  color: colorScheme.outlineVariant.withValues(alpha: 0.7),
+                ),
+              ),
+              child: SingleChildScrollView(
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: SelectableText(
+                    script,
+                    style: const TextStyle(
+                      fontFamily: 'monospace',
+                      fontSize: 12,
+                      height: 1.4,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
       title: Text(_probing ? '新增节点' : '登录目标节点'),
       content: SizedBox(
-        width: 560,
+        width: _probing ? 680 : 560,
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -876,6 +1380,7 @@ class _AddEdgeNodeDialogState extends State<_AddEdgeNodeDialog> {
                 const Text('填写目标节点基本信息后，先进行可达性检查；检查通过后再输入目标管理员账号和密码。'),
                 const SizedBox(height: 12),
                 TextField(
+                  key: const Key('add_edge_node_id_field'),
                   controller: _idController,
                   decoration: const InputDecoration(labelText: '节点 ID（唯一）'),
                 ),
@@ -886,6 +1391,7 @@ class _AddEdgeNodeDialogState extends State<_AddEdgeNodeDialog> {
                 ),
                 const SizedBox(height: 10),
                 TextField(
+                  key: const Key('add_edge_node_target_url_field'),
                   controller: _targetController,
                   decoration: const InputDecoration(
                     labelText: '目标节点地址',
@@ -917,6 +1423,8 @@ class _AddEdgeNodeDialogState extends State<_AddEdgeNodeDialog> {
                     }
                   },
                 ),
+                const SizedBox(height: 16),
+                _buildInstallScriptSection(context),
               ] else ...[
                 Text('已连接到 ${_reachableUrl ?? _targetController.text.trim()}'),
                 const SizedBox(height: 8),
@@ -2395,25 +2903,25 @@ class _WespApiEgressDialogState extends State<_WespApiEgressDialog> {
             final probing = probingNodes.contains(node.nodeId);
             final statusText = probe != null
                 ? (probe.reachable && probe.enabled
-                    ? '可用 ${probe.latencyMs}ms'
-                    : probe.message)
+                      ? '可用 ${probe.latencyMs}ms'
+                      : probe.message)
                 : '${node.region} · ${node.status}';
             return InputChip(
               label: Text('${node.name} (${node.nodeId}) [$statusText]'),
               avatar: Icon(
                 probe != null
                     ? (probe.reachable && probe.enabled
-                        ? Icons.check_circle
-                        : Icons.error_outline)
+                          ? Icons.check_circle
+                          : Icons.error_outline)
                     : Icons.hub,
                 size: 16,
                 color: probe != null
                     ? (probe.reachable && probe.enabled
-                        ? Colors.green
-                        : Colors.red)
+                          ? Colors.green
+                          : Colors.red)
                     : (node.enabled && node.reachable
-                        ? Colors.blue
-                        : Colors.grey),
+                          ? Colors.blue
+                          : Colors.grey),
               ),
               onPressed: probing ? null : () => _probeNode(node.nodeId),
             );
@@ -2498,10 +3006,10 @@ class _WespApiEgressDialogState extends State<_WespApiEgressDialog> {
                           onDeleted: i == 0
                               ? null
                               : () => _moveNodePriority(
-                                    service.key,
-                                    route.nodeIds[i],
-                                    -1,
-                                  ),
+                                  service.key,
+                                  route.nodeIds[i],
+                                  -1,
+                                ),
                         ),
                     ],
                   ),
