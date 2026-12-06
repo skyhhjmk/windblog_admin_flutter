@@ -3567,6 +3567,7 @@ class LinkCreateRequest {
     this.offlineGraceDays,
     this.notifyOnKeywordFraud,
     this.keywordFraudGraceDays,
+    this.navCategory,
   });
 
   final String name;
@@ -3600,6 +3601,7 @@ class LinkCreateRequest {
   final int? offlineGraceDays;
   final bool? notifyOnKeywordFraud;
   final int? keywordFraudGraceDays;
+  final String? navCategory;
 
   Map<String, dynamic> toJson() {
     final payload = <String, dynamic>{'name': name, 'url': url};
@@ -3654,6 +3656,9 @@ class LinkCreateRequest {
     if (keywordFraudGraceDays != null) {
       payload['keywordFraudGraceDays'] = keywordFraudGraceDays;
     }
+    if (navCategory != null) {
+      payload['navCategory'] = navCategory;
+    }
 
     return payload;
   }
@@ -3704,6 +3709,7 @@ class AdminLinkItem {
     this.notifyOnKeywordFraud = false,
     this.keywordFraudGraceDays = 7,
     this.autoHideMessage = '',
+    this.navCategory,
     this.createdAt,
   });
 
@@ -3750,6 +3756,7 @@ class AdminLinkItem {
   final bool notifyOnKeywordFraud;
   final int keywordFraudGraceDays;
   final String autoHideMessage;
+  final String? navCategory;
   final DateTime? createdAt;
 
   factory AdminLinkItem.fromMap(Map<String, dynamic> map) {
@@ -3798,6 +3805,7 @@ class AdminLinkItem {
       notifyOnKeywordFraud: toBool(map["notifyOnKeywordFraud"]) ?? false,
       keywordFraudGraceDays: toInt(map["keywordFraudGraceDays"]) ?? 7,
       autoHideMessage: map["autoHideMessage"]?.toString() ?? '',
+      navCategory: map["navCategory"]?.toString(),
       createdAt: parseDate(map["createdAt"]),
     );
   }

@@ -35,6 +35,7 @@ import 'utils/editor_draft_store.dart';
 import 'utils/date_time_formatter.dart';
 import 'utils/passkey_authentication.dart' show PasskeyException;
 import 'services/seeray_analytics_service.dart';
+import 'services/link_meta_fetcher.dart';
 import 'services/mcp/mcp_server.dart';
 
 part 'components/admin_ui.dart';

@@ -52,7 +52,7 @@ class _LinksPageState extends State<LinksPage>
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 2, vsync: this)
+    _tabController = TabController(length: 3, vsync: this)
       ..addListener(_handleTabChanged);
     _loadLinks();
   }
@@ -81,11 +81,19 @@ class _LinksPageState extends State<LinksPage>
       setState(() => loading = true);
     }
     try {
+      final int? filterType = _activeTab == 1
+          ? 9
+          : _activeTab == 2
+          ? 3
+          : null;
+      final List<int>? filterExcludeTypes = _activeTab == 0
+          ? const [3, 9]
+          : null;
       var result = await widget.api.listLinks(
         page: requestedPage,
         pageSize: _pagination.pageSize,
-        type: _activeTab == 1 ? 3 : null,
-        excludeType: _activeTab == 0 ? 3 : null,
+        type: filterType,
+        excludeTypes: filterExcludeTypes,
       );
       var effectivePage = requestedPage;
       final totalPages = result.total == 0
@@ -96,8 +104,8 @@ class _LinksPageState extends State<LinksPage>
         result = await widget.api.listLinks(
           page: effectivePage,
           pageSize: _pagination.pageSize,
-          type: _activeTab == 1 ? 3 : null,
-          excludeType: _activeTab == 0 ? 3 : null,
+          type: filterType,
+          excludeTypes: filterExcludeTypes,
         );
       }
       if (!mounted || generation != _loadGeneration) {
@@ -752,6 +760,7 @@ class _LinksPageState extends State<LinksPage>
                   controller: _tabController,
                   tabs: [
                     Tab(text: '友情链接'),
+                    Tab(text: t(context, 'link_type_tool_navigation')),
                     Tab(text: '文章外链'),
                   ],
                   isScrollable: true,
@@ -787,7 +796,11 @@ class _LinksPageState extends State<LinksPage>
                 ? const Center(child: CircularProgressIndicator())
                 : TabBarView(
                     controller: _tabController,
-                    children: [_buildLinkList(links), _buildLinkList(links)],
+                    children: [
+                      _buildLinkList(links),
+                      _buildLinkList(links),
+                      _buildLinkList(links),
+                    ],
                   ),
           ),
           if (!loading)
@@ -830,6 +843,9 @@ class _LinksPageState extends State<LinksPage>
                     spacing: 6,
                     runSpacing: 6,
                     children: [
+                      if (link.navCategory != null &&
+                          link.navCategory!.trim().isNotEmpty)
+                        _buildNavCategoryChip(link.navCategory!.trim()),
                       _buildApplicationStatusChip(link),
                       _buildRegionChip(link),
                       _buildAvailabilityChip(link),
@@ -1003,6 +1019,20 @@ class _LinksPageState extends State<LinksPage>
     );
   }
 
+  Widget _buildNavCategoryChip(String navCategory) {
+    return Chip(
+      avatar: const Icon(
+        Icons.folder_outlined,
+        size: 16,
+        color: Colors.indigo,
+      ),
+      label: Text(navCategory, style: const TextStyle(fontSize: 10)),
+      backgroundColor: Colors.indigo.withValues(alpha: 0.08),
+      side: BorderSide(color: Colors.indigo.withValues(alpha: 0.3)),
+      visualDensity: VisualDensity.compact,
+    );
+  }
+
   Widget _buildApplicationStatusChip(AdminLinkItem link) {
     String label = '已通过';
     Color color = Colors.green;
@@ -1137,6 +1167,8 @@ class LinksAddButton extends StatelessWidget {
       onPressed: () {
         int defaultLinkType = 0;
         if (tabIndex == 1) {
+          defaultLinkType = 9;
+        } else if (tabIndex == 2) {
           defaultLinkType = 3;
         }
         onOpen(defaultLinkType);

@@ -38,6 +38,7 @@ class _AddLinkPageState extends State<AddLinkPage> {
   final _fraudGraceDaysController = TextEditingController(text: '7');
 
   final _noteController = TextEditingController();
+  final _navCategoryController = TextEditingController();
   final _seoTitleController = TextEditingController();
   final _seoKeywordsController = TextEditingController();
   final _seoDescriptionController = TextEditingController();
@@ -83,6 +84,7 @@ class _AddLinkPageState extends State<AddLinkPage> {
           .toString();
       _monitoringKeywordsController.text = link.monitoringKeywords;
       _noteController.text = link.note ?? '';
+      _navCategoryController.text = link.navCategory ?? '';
       _seoTitleController.text = link.seoTitle ?? '';
       _seoKeywordsController.text = link.seoKeywords ?? '';
       _seoDescriptionController.text = link.seoDescription ?? '';
@@ -124,6 +126,7 @@ class _AddLinkPageState extends State<AddLinkPage> {
     _offlineGraceDaysController.dispose();
     _fraudGraceDaysController.dispose();
     _noteController.dispose();
+    _navCategoryController.dispose();
     _seoTitleController.dispose();
     _seoKeywordsController.dispose();
     _seoDescriptionController.dispose();
@@ -132,7 +135,13 @@ class _AddLinkPageState extends State<AddLinkPage> {
 
   Future<void> _fetchMeta() async {
     final url = _urlController.text.trim();
-    if (url.isEmpty || !Uri.parse(url).isAbsolute) {
+    final parsedUri = Uri.tryParse(url);
+    if (url.isEmpty ||
+        parsedUri == null ||
+        !parsedUri.isAbsolute ||
+        (parsedUri.scheme.toLowerCase() != 'http' &&
+            parsedUri.scheme.toLowerCase() != 'https') ||
+        parsedUri.host.isEmpty) {
       AdminFeedback.showSnackBar(
         context,
         SnackBar(content: Text(t(context, 'invalid_url'))),
@@ -142,7 +151,7 @@ class _AddLinkPageState extends State<AddLinkPage> {
 
     setState(() => _isFetching = true);
     try {
-      final meta = await widget.api.parseLinkMeta(url);
+      final meta = await ClientLinkMetaFetcher.fetch(url);
       if (mounted) {
         if (meta.title.isNotEmpty && _nameController.text.isEmpty) {
           _nameController.text = meta.title;
@@ -159,8 +168,6 @@ class _AddLinkPageState extends State<AddLinkPage> {
           SnackBar(content: Text(t(context, 'link_fetch_success'))),
         );
       }
-    } on UnauthorizedException {
-      widget.onAuthError();
     } catch (e) {
       if (mounted) {
         AdminFeedback.showSnackBar(
@@ -276,6 +283,7 @@ class _AddLinkPageState extends State<AddLinkPage> {
         notifyOnKeywordFraud: _notifyOnKeywordFraud,
         keywordFraudGraceDays:
             int.tryParse(_fraudGraceDaysController.text.trim()) ?? 7,
+        navCategory: _navCategoryController.text.trim(),
       );
 
       if (widget.initialLink != null) {
@@ -548,6 +556,12 @@ class _AddLinkPageState extends State<AddLinkPage> {
                                     value: 5,
                                     child: Text(t(context, 'link_type_tool')),
                                   ),
+                                  DropdownMenuItem(
+                                    value: 9,
+                                    child: Text(
+                                      t(context, 'link_type_tool_navigation'),
+                                    ),
+                                  ),
                                   const DropdownMenuItem(
                                     value: 3,
                                     child: Text('文章外链'),
@@ -560,6 +574,24 @@ class _AddLinkPageState extends State<AddLinkPage> {
                                 onChanged: (v) =>
                                     setState(() => _linkType = v ?? 0),
                               ),
+                              if (_linkType == 9) ...[
+                                const SizedBox(height: 16),
+                                TextFormField(
+                                  controller: _navCategoryController,
+                                  maxLength: 60,
+                                  decoration: InputDecoration(
+                                    labelText: t(
+                                      context,
+                                      'link_nav_category',
+                                    ),
+                                    hintText: t(
+                                      context,
+                                      'link_nav_category_hint',
+                                    ),
+                                    border: const OutlineInputBorder(),
+                                  ),
+                                ),
+                              ],
                             ],
                           ),
                         ),

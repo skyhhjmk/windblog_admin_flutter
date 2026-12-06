@@ -2743,12 +2743,15 @@ class AdminApiClient {
     int pageSize = 20,
     int? type,
     int? excludeType,
+    List<int>? excludeTypes,
   }) async {
     final query = <String, String>{
       'page': page.toString(),
       'pageSize': pageSize.toString(),
       if (type != null) 'type': type.toString(),
       if (excludeType != null) 'excludeType': excludeType.toString(),
+      if (excludeTypes != null && excludeTypes.isNotEmpty)
+        'excludeTypes': excludeTypes.join(','),
     };
     final res = await _get('/api/admin/links', query: query);
     return PageResult<AdminLinkItem>.fromMap(
