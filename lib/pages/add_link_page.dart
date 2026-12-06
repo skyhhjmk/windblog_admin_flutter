@@ -225,66 +225,167 @@ class _AddLinkPageState extends State<AddLinkPage> {
     }
   }
 
+  LinkCreateRequest _buildRequestFromForm() {
+    return LinkCreateRequest(
+      name: _nameController.text.trim(),
+      url: _urlController.text.trim(),
+      description: _descriptionController.text.trim().isEmpty
+          ? null
+          : _descriptionController.text.trim(),
+      email: _emailController.text.trim().isEmpty
+          ? null
+          : _emailController.text.trim(),
+      icon: _iconController.text.trim().isEmpty
+          ? null
+          : _iconController.text.trim(),
+      image: _imageController.text.trim().isEmpty
+          ? null
+          : _imageController.text.trim(),
+      sortOrder: int.tryParse(_sortOrderController.text) ?? 0,
+      status: _status ? 1 : 2,
+      target: _target,
+      redirectType: _redirectType,
+      showUrl: _showUrl,
+      note: _noteController.text.trim().isEmpty
+          ? null
+          : _noteController.text.trim(),
+      seoTitle: _seoTitleController.text.trim().isEmpty
+          ? null
+          : _seoTitleController.text.trim(),
+      seoKeywords: _seoKeywordsController.text.trim().isEmpty
+          ? null
+          : _seoKeywordsController.text.trim(),
+      seoDescription: _seoDescriptionController.text.trim().isEmpty
+          ? null
+          : _seoDescriptionController.text.trim(),
+      placementUrl: _placementUrlController.text.trim(),
+      type: _linkType,
+      monitoringEnabled: _monitoringEnabled,
+      monitoringIntervalMinutes:
+          int.tryParse(_monitoringIntervalMinutesController.text.trim()) ?? 60,
+      hideWhenBacklinkMissing: _hideWhenBacklinkMissing,
+      hideWhenOffline: _hideWhenOffline,
+      monitoringKeywords: _monitoringKeywordsController.text.trim(),
+      hideWhenKeywordFraudDetected: _hideWhenKeywordFraudDetected,
+      displayRegion: _displayRegion,
+      backlinkCheckUrls: _backlinkCheckUrls,
+      notifyOnBacklinkMissing: _notifyOnBacklinkMissing,
+      backlinkMissingGraceDays:
+          int.tryParse(_backlinkGraceDaysController.text.trim()) ?? 7,
+      notifyOnOffline: _notifyOnOffline,
+      offlineGraceDays:
+          int.tryParse(_offlineGraceDaysController.text.trim()) ?? 7,
+      notifyOnKeywordFraud: _notifyOnKeywordFraud,
+      keywordFraudGraceDays:
+          int.tryParse(_fraudGraceDaysController.text.trim()) ?? 7,
+      navCategory: _navCategoryController.text.trim(),
+    );
+  }
+
+  Future<void> _copyFormToClipboard() async {
+    final name = _nameController.text.trim();
+    final url = _urlController.text.trim();
+    if (name.isEmpty || url.isEmpty) {
+      AdminFeedback.showSnackBar(
+        context,
+        const SnackBar(content: Text('请先填写链接名称和地址后再复制')),
+      );
+      return;
+    }
+    final encoded = LinkClipboardCodec.encodeSingle(_buildRequestFromForm());
+    await Clipboard.setData(ClipboardData(text: encoded));
+    if (!mounted) return;
+    AdminFeedback.showSnackBar(
+      context,
+      const SnackBar(content: Text('当前链接数据已复制到剪贴板')),
+    );
+  }
+
+  Future<void> _pasteFromClipboard() async {
+    final clipboard = await Clipboard.getData(Clipboard.kTextPlain);
+    final rawText = clipboard?.text ?? '';
+    List<LinkCreateRequest> items;
+    try {
+      items = LinkClipboardCodec.decode(rawText);
+    } on FormatException catch (e) {
+      if (mounted) {
+        AdminFeedback.showSnackBar(
+          context,
+          SnackBar(content: Text(e.message)),
+        );
+      }
+      return;
+    }
+
+    final item = items.first;
+    final incomingType = item.type ?? 0;
+    const supportedTypes = {0, 3, 5, 9, 99};
+    final incomingRedirect = item.redirectType ?? 1;
+    const supportedRedirects = {1, 2, 3, 4};
+    final incomingTarget = item.target ?? '_blank';
+
+    setState(() {
+      _nameController.text = item.name;
+      _urlController.text = item.url;
+      _placementUrlController.text = item.placementUrl ?? '';
+      _descriptionController.text = item.description ?? '';
+      _emailController.text = item.email ?? '';
+      _iconController.text = item.icon ?? '';
+      _imageController.text = item.image ?? '';
+      _sortOrderController.text = (item.sortOrder ?? 0).toString();
+      _monitoringIntervalMinutesController.text =
+          (item.monitoringIntervalMinutes ?? 60).toString();
+      _monitoringKeywordsController.text = item.monitoringKeywords ?? '';
+      _noteController.text = item.note ?? '';
+      _navCategoryController.text = item.navCategory ?? '';
+      _seoTitleController.text = item.seoTitle ?? '';
+      _seoKeywordsController.text = item.seoKeywords ?? '';
+      _seoDescriptionController.text = item.seoDescription ?? '';
+
+      _target = (incomingTarget == '_self' || incomingTarget == '_blank')
+          ? incomingTarget
+          : '_blank';
+      _redirectType = supportedRedirects.contains(incomingRedirect)
+          ? incomingRedirect
+          : 1;
+      _linkType = supportedTypes.contains(incomingType) ? incomingType : 99;
+      _showUrl = item.showUrl ?? true;
+      _status = (item.status ?? 1) == 1;
+      _monitoringEnabled = item.monitoringEnabled ?? true;
+      _hideWhenBacklinkMissing = item.hideWhenBacklinkMissing ?? false;
+      _hideWhenOffline = item.hideWhenOffline ?? false;
+      _hideWhenKeywordFraudDetected =
+          item.hideWhenKeywordFraudDetected ?? false;
+      _displayRegion = (item.displayRegion?.trim().isNotEmpty ?? false)
+          ? item.displayRegion!.trim()
+          : 'global';
+      _backlinkCheckUrls = List<String>.from(
+        item.backlinkCheckUrls ?? const [],
+      );
+      _notifyOnBacklinkMissing = item.notifyOnBacklinkMissing ?? false;
+      _backlinkGraceDaysController.text = (item.backlinkMissingGraceDays ?? 7)
+          .toString();
+      _notifyOnOffline = item.notifyOnOffline ?? false;
+      _offlineGraceDaysController.text = (item.offlineGraceDays ?? 7)
+          .toString();
+      _notifyOnKeywordFraud = item.notifyOnKeywordFraud ?? false;
+      _fraudGraceDaysController.text = (item.keywordFraudGraceDays ?? 7)
+          .toString();
+    });
+
+    if (!mounted) return;
+    final msg = items.length > 1
+        ? '已填充剪贴板中的第 1 条链接（共 ${items.length} 条；批量导入请在链接列表页粘贴）'
+        : '已从剪贴板填充链接数据';
+    AdminFeedback.showSnackBar(context, SnackBar(content: Text(msg)));
+  }
+
   Future<void> _save() async {
     if (!_formKey.currentState!.validate()) return;
 
     setState(() => _isSaving = true);
     try {
-      final req = LinkCreateRequest(
-        name: _nameController.text.trim(),
-        url: _urlController.text.trim(),
-        description: _descriptionController.text.trim().isEmpty
-            ? null
-            : _descriptionController.text.trim(),
-        email: _emailController.text.trim().isEmpty
-            ? null
-            : _emailController.text.trim(),
-        icon: _iconController.text.trim().isEmpty
-            ? null
-            : _iconController.text.trim(),
-        image: _imageController.text.trim().isEmpty
-            ? null
-            : _imageController.text.trim(),
-        sortOrder: int.tryParse(_sortOrderController.text) ?? 0,
-        status: _status ? 1 : 2,
-        target: _target,
-        redirectType: _redirectType,
-        showUrl: _showUrl,
-        note: _noteController.text.trim().isEmpty
-            ? null
-            : _noteController.text.trim(),
-        seoTitle: _seoTitleController.text.trim().isEmpty
-            ? null
-            : _seoTitleController.text.trim(),
-        seoKeywords: _seoKeywordsController.text.trim().isEmpty
-            ? null
-            : _seoKeywordsController.text.trim(),
-        seoDescription: _seoDescriptionController.text.trim().isEmpty
-            ? null
-            : _seoDescriptionController.text.trim(),
-        placementUrl: _placementUrlController.text.trim(),
-        type: _linkType,
-        monitoringEnabled: _monitoringEnabled,
-        monitoringIntervalMinutes:
-            int.tryParse(_monitoringIntervalMinutesController.text.trim()) ??
-            60,
-        hideWhenBacklinkMissing: _hideWhenBacklinkMissing,
-        hideWhenOffline: _hideWhenOffline,
-        monitoringKeywords: _monitoringKeywordsController.text.trim(),
-        hideWhenKeywordFraudDetected: _hideWhenKeywordFraudDetected,
-        displayRegion: _displayRegion,
-        backlinkCheckUrls: _backlinkCheckUrls,
-        notifyOnBacklinkMissing: _notifyOnBacklinkMissing,
-        backlinkMissingGraceDays:
-            int.tryParse(_backlinkGraceDaysController.text.trim()) ?? 7,
-        notifyOnOffline: _notifyOnOffline,
-        offlineGraceDays:
-            int.tryParse(_offlineGraceDaysController.text.trim()) ?? 7,
-        notifyOnKeywordFraud: _notifyOnKeywordFraud,
-        keywordFraudGraceDays:
-            int.tryParse(_fraudGraceDaysController.text.trim()) ?? 7,
-        navCategory: _navCategoryController.text.trim(),
-      );
+      final req = _buildRequestFromForm();
 
       if (widget.initialLink != null) {
         await widget.api.updateLink(widget.initialLink!.id, req);
@@ -445,6 +546,20 @@ class _AddLinkPageState extends State<AddLinkPage> {
               ? t(context, 'edit_link')
               : t(context, 'add_link'),
         ),
+        actions: [
+          TextButton.icon(
+            onPressed: _copyFormToClipboard,
+            icon: const Icon(Icons.content_copy_outlined, size: 18),
+            label: const Text('复制到剪贴板'),
+          ),
+          const SizedBox(width: 4),
+          TextButton.icon(
+            onPressed: _pasteFromClipboard,
+            icon: const Icon(Icons.content_paste_outlined, size: 18),
+            label: const Text('从剪贴板粘贴'),
+          ),
+          const SizedBox(width: 12),
+        ],
       ),
       body: Form(
         key: _formKey,

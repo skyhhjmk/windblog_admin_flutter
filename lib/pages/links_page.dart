@@ -44,6 +44,7 @@ class _LinksPageState extends State<LinksPage>
 
   List<AdminLinkItem> links = [];
   bool loading = false;
+  bool _clipboardBusy = false;
   int _activeTab = 0;
   int _loadGeneration = 0;
   final Set<int> _checkingLinkIds = {};
@@ -747,6 +748,207 @@ class _LinksPageState extends State<LinksPage>
     );
   }
 
+  Future<void> _copySingleLinkToClipboard(AdminLinkItem link) async {
+    final encoded = LinkClipboardCodec.encodeAdminItem(link);
+    await Clipboard.setData(ClipboardData(text: encoded));
+    if (!mounted) return;
+    AdminFeedback.showSnackBar(
+      context,
+      SnackBar(content: Text('已复制「${link.name}」到剪贴板')),
+    );
+  }
+
+  Future<void> _copyCurrentTabLinksToClipboard() async {
+    if (_clipboardBusy) return;
+    setState(() => _clipboardBusy = true);
+    try {
+      final int? filterType = _activeTab == 1
+          ? 9
+          : _activeTab == 2
+          ? 3
+          : null;
+      final List<int>? filterExcludeTypes = _activeTab == 0
+          ? const [3, 9]
+          : null;
+
+      final allItems = <AdminLinkItem>[];
+      var page = 1;
+      const batchSize = 100;
+      while (true) {
+        final result = await widget.api.listLinks(
+          page: page,
+          pageSize: batchSize,
+          type: filterType,
+          excludeTypes: filterExcludeTypes,
+        );
+        allItems.addAll(result.items);
+        if (allItems.length >= result.total || result.items.length < batchSize) {
+          break;
+        }
+        page++;
+      }
+
+      if (allItems.isEmpty) {
+        if (mounted) {
+          AdminFeedback.showSnackBar(
+            context,
+            const SnackBar(content: Text('当前分类下没有可复制的链接')),
+          );
+        }
+        return;
+      }
+
+      final encoded = LinkClipboardCodec.encodeAdminItems(allItems);
+      await Clipboard.setData(ClipboardData(text: encoded));
+      if (mounted) {
+        AdminFeedback.showSnackBar(
+          context,
+          SnackBar(content: Text('已复制当前分类共 ${allItems.length} 条链接到剪贴板')),
+        );
+      }
+    } on UnauthorizedException {
+      widget.onAuthError();
+    } catch (e) {
+      if (mounted) {
+        AdminFeedback.showSnackBar(
+          context,
+          SnackBar(content: Text('复制失败：$e')),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _clipboardBusy = false);
+      }
+    }
+  }
+
+  Future<void> _pasteLinksFromClipboard() async {
+    if (_clipboardBusy) return;
+    final clipboard = await Clipboard.getData(Clipboard.kTextPlain);
+    final rawText = clipboard?.text ?? '';
+    List<LinkCreateRequest> items;
+    try {
+      items = LinkClipboardCodec.decode(rawText);
+    } on FormatException catch (e) {
+      if (mounted) {
+        AdminFeedback.showSnackBar(
+          context,
+          SnackBar(content: Text(e.message)),
+        );
+      }
+      return;
+    }
+
+    if (!mounted) return;
+    final previewItems = items.take(8).toList();
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text('从剪贴板导入 ${items.length} 条链接'),
+        content: SizedBox(
+          width: 480,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('将按剪贴板中的原始类型、分组和配置依次创建以下链接（已存在的 URL 会自动跳过）：'),
+              const SizedBox(height: 12),
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxHeight: 260),
+                child: ListView.separated(
+                  shrinkWrap: true,
+                  itemCount: previewItems.length,
+                  separatorBuilder: (_, _) => const Divider(height: 1),
+                  itemBuilder: (_, index) {
+                    final item = previewItems[index];
+                    return ListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(
+                        item.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      subtitle: Text(
+                        item.url,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                      trailing: item.navCategory != null &&
+                              item.navCategory!.isNotEmpty
+                          ? Chip(
+                              label: Text(
+                                item.navCategory!,
+                                style: const TextStyle(fontSize: 10),
+                              ),
+                              visualDensity: VisualDensity.compact,
+                            )
+                          : null,
+                    );
+                  },
+                ),
+              ),
+              if (items.length > previewItems.length)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text(
+                    '…… 以及其余 ${items.length - previewItems.length} 条链接',
+                    style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+                  ),
+                ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: Text(t(context, 'cancel')),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('确认导入'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true || !mounted) return;
+
+    setState(() => _clipboardBusy = true);
+    var createdCount = 0;
+    var failedCount = 0;
+    String? firstError;
+    try {
+      for (final item in items) {
+        try {
+          await widget.api.createLink(item);
+          createdCount++;
+        } on UnauthorizedException {
+          widget.onAuthError();
+          return;
+        } catch (e) {
+          failedCount++;
+          firstError ??= e.toString();
+        }
+      }
+
+      if (mounted) {
+        final summary = failedCount == 0
+            ? '已从剪贴板导入 $createdCount 条链接'
+            : '已导入 $createdCount 条，跳过/失败 $failedCount 条（$firstError）';
+        AdminFeedback.showSnackBar(context, SnackBar(content: Text(summary)));
+        if (createdCount > 0) {
+          await _loadLinks(page: 1);
+        }
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _clipboardBusy = false);
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Padding(
@@ -775,6 +977,20 @@ class _LinksPageState extends State<LinksPage>
                 ),
                 const SizedBox(width: 8),
               ],
+              OutlinedButton.icon(
+                onPressed: _clipboardBusy
+                    ? null
+                    : _copyCurrentTabLinksToClipboard,
+                icon: const Icon(Icons.copy_all_outlined),
+                label: const Text('复制当前分类'),
+              ),
+              const SizedBox(width: 8),
+              OutlinedButton.icon(
+                onPressed: _clipboardBusy ? null : _pasteLinksFromClipboard,
+                icon: const Icon(Icons.content_paste_go_outlined),
+                label: const Text('从剪贴板粘贴'),
+              ),
+              const SizedBox(width: 8),
               LinksAddButton(
                 label: t(context, 'add_link'),
                 tabIndex: _activeTab,
@@ -990,6 +1206,11 @@ class _LinksPageState extends State<LinksPage>
                     icon: const Icon(Icons.receipt_long_outlined),
                     onPressed: () => _showMonitorLogs(link),
                   ),
+                IconButton(
+                  tooltip: '复制链接到剪贴板',
+                  icon: const Icon(Icons.content_copy_outlined),
+                  onPressed: () => _copySingleLinkToClipboard(link),
+                ),
                 if (link.status == 2)
                   Padding(
                     padding: const EdgeInsets.only(right: 8),
