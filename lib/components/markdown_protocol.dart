@@ -13,6 +13,8 @@ md.ExtensionSet markdownEditorExtensionSet() => md.ExtensionSet(
     KeyboardSyntax(),
     ProgressSyntax(),
     StatusBadgeSyntax(),
+    HideImageSyntax(),
+    AttachmentRefSyntax(),
     StoreItemSyntax(),
   ],
 );
@@ -39,6 +41,7 @@ Map<String, MarkdownElementBuilder> markdownEditorBuilders({
     onImageTap: onImageTap,
   ),
   'store-item': StoreItemBuilder(),
+  'md-region': MarkdownRegionBuilder(),
 };
 
 Map<String, MarkdownPaddingBuilder> markdownEditorPaddingBuilders() => {
@@ -178,34 +181,104 @@ class StatusBadgeSyntax extends md.InlineSyntax {
   }
 }
 
+/// Inline template shortcodes that the server substitutes verbatim:
+/// `[store-item id=1]`, `[hide-image url="/uploads/x.png"]`,
+/// `[attachment id="att-1"]`. Attribute values may be double-quoted,
+/// single-quoted or (store-item only) bare, matching the server-side
+/// `INLINE_TEMPLATE_PATTERN`.
+String? _inlineAttr(Match match, int firstGroup, int groupCount) {
+  for (var i = firstGroup; i < firstGroup + groupCount; i++) {
+    final value = match.group(i);
+    if (value != null && value.isNotEmpty) return value;
+  }
+  return null;
+}
+
 /// [store-item id=X]
 class StoreItemSyntax extends md.InlineSyntax {
-  StoreItemSyntax() : super(r'\[store-item\s+id=(\d+)\]');
+  StoreItemSyntax()
+    : super(
+        '\\[store-item\\s+id\\s*=\\s*(?:"([^"]*)"|\'([^\']*)\'|([^\\s\\]]+))\\s*\\]',
+        caseSensitive: false,
+      );
 
   @override
   bool onMatch(md.InlineParser parser, Match match) {
     final el = md.Element.empty('store-item');
-    el.attributes['id'] = match.group(1)!;
+    el.attributes['id'] = _inlineAttr(match, 1, 3) ?? '';
+    parser.addNode(el);
+    return true;
+  }
+}
+
+/// [hide-image url="..."] — legacy paid-image placeholder.
+class HideImageSyntax extends md.InlineSyntax {
+  HideImageSyntax()
+    : super(
+        '\\[hide-image\\s+url\\s*=\\s*(?:"([^"]+)"|\'([^\']+)\')\\s*\\]',
+        caseSensitive: false,
+      );
+
+  @override
+  bool onMatch(md.InlineParser parser, Match match) {
+    final el = md.Element.empty('md-region');
+    el.attributes['kind'] = 'hide-image';
+    el.attributes['target'] = _inlineAttr(match, 1, 2) ?? '';
+    parser.addNode(el);
+    return true;
+  }
+}
+
+/// [attachment id="..."] — legacy paid-attachment placeholder.
+class AttachmentRefSyntax extends md.InlineSyntax {
+  AttachmentRefSyntax()
+    : super(
+        '\\[attachment\\s+id\\s*=\\s*(?:"([^"]+)"|\'([^\']+)\')\\s*\\]',
+        caseSensitive: false,
+      );
+
+  @override
+  bool onMatch(md.InlineParser parser, Match match) {
+    final el = md.Element.empty('md-region');
+    el.attributes['kind'] = 'attachment';
+    el.attributes['target'] = _inlineAttr(match, 1, 2) ?? '';
     parser.addNode(el);
     return true;
   }
 }
 
 /// [hide-text price=X] ... [/hide-text]
+///
+/// Mirrors the server-side `HIDDEN_BLOCK_PATTERN`
+/// (`\[\s*(hide-text|hide-attachment)\b(.*?)\](.*?)\[\s*/\s*\1\s*\]`, DOTALL and
+/// non-greedy): the body may start on the opening tag's own line, span multiple
+/// lines, and end on the closing tag's line. Requiring the closing tag to sit
+/// alone on a line made same-line blocks swallow the rest of the document.
 class HideContentSyntax extends md.BlockSyntax {
   @override
-  RegExp get pattern =>
-      RegExp(r'^\[(hide-text|hide-attachment)(.*)\]\s*$', caseSensitive: false);
+  RegExp get pattern => RegExp(
+    r'^\[(hide-text|hide-attachment)\b',
+    caseSensitive: false,
+  );
 
   const HideContentSyntax();
 
+  static final RegExp _openPattern = RegExp(
+    r'^\[(hide-text|hide-attachment)\b(.*?)\]',
+    caseSensitive: false,
+  );
+
   @override
   md.Node? parse(md.BlockParser parser) {
-    final match = pattern.firstMatch(parser.current.content);
-    if (match == null) return null;
+    final open = _openPattern.firstMatch(parser.current.content);
+    if (open == null) return null;
 
-    final type = match.group(1)!.toLowerCase();
-    final attrStr = match.group(2) ?? '';
+    final type = open.group(1)!.toLowerCase();
+    final attrStr = open.group(2) ?? '';
+    final closePattern = RegExp(
+      '\\[\\s*/\\s*$type\\s*\\]',
+      caseSensitive: false,
+    );
 
     // 提取属性
     String price = '0';
@@ -227,24 +300,34 @@ class HideContentSyntax extends md.BlockSyntax {
     }
 
     final childLines = <String>[];
-
-    // 移动到起始标签之后的一行
-    parser.advance();
-
     bool foundEnd = false;
-    while (!parser.isDone) {
-      final lineContent = parser.current.content;
-      final trimmedLine = lineContent.trim();
 
-      // 检查是否是对应的结束标签
-      if (trimmedLine.toLowerCase() == '[/$type]') {
-        foundEnd = true;
-        parser.advance();
-        break;
-      }
-
-      childLines.add(lineContent);
+    // 起始标签之后同行可能直接跟着正文，也可能直接就是结束标签
+    final restOfOpenLine = parser.current.content.substring(open.end);
+    final sameLineClose = closePattern.firstMatch(restOfOpenLine);
+    if (sameLineClose != null) {
+      final body = restOfOpenLine.substring(0, sameLineClose.start);
+      if (body.trim().isNotEmpty) childLines.add(body);
+      foundEnd = true;
       parser.advance();
+    } else {
+      if (restOfOpenLine.trim().isNotEmpty) childLines.add(restOfOpenLine);
+      parser.advance();
+
+      while (!parser.isDone) {
+        final lineContent = parser.current.content;
+        final close = closePattern.firstMatch(lineContent);
+        if (close != null) {
+          final body = lineContent.substring(0, close.start);
+          if (body.trim().isNotEmpty) childLines.add(body);
+          foundEnd = true;
+          parser.advance();
+          break;
+        }
+
+        childLines.add(lineContent);
+        parser.advance();
+      }
     }
 
     // 将捕获到的所有行合并，并包装成 gamification-hide 元素
@@ -1066,6 +1149,48 @@ class StoreItemBuilder extends MarkdownElementBuilder {
           ),
           const SizedBox(width: 4),
           const Icon(Icons.arrow_forward_ios, color: Colors.blue, size: 10),
+        ],
+      ),
+    );
+  }
+}
+
+/// Renders the legacy `[hide-image]` / `[attachment]` placeholders with the
+/// same wording the server substitutes (`LEGACY_HIDE_IMAGE_HTML` /
+/// `LEGACY_ATTACHMENT_HTML`), so the preview matches what readers see.
+class MarkdownRegionBuilder extends MarkdownElementBuilder {
+  @override
+  Widget? visitElementAfter(md.Element element, TextStyle? preferredStyle) {
+    final isHideImage = element.attributes['kind'] == 'hide-image';
+    return Container(
+      margin: const EdgeInsets.symmetric(vertical: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: Colors.blueGrey.withValues(alpha: 0.06),
+        border: Border.all(color: Colors.blueGrey.withValues(alpha: 0.25)),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            isHideImage ? Icons.image_outlined : Icons.attach_file,
+            color: Colors.blueGrey,
+            size: 18,
+          ),
+          const SizedBox(width: 8),
+          Text.rich(
+            TextSpan(
+              children: [
+                TextSpan(
+                  text: isHideImage ? '付费图片已隐藏' : '专属附件已隐藏',
+                  style: const TextStyle(fontWeight: FontWeight.bold),
+                ),
+                const TextSpan(text: '：购买文章后解锁。'),
+              ],
+            ),
+            style: const TextStyle(color: Colors.blueGrey, fontSize: 13),
+          ),
         ],
       ),
     );

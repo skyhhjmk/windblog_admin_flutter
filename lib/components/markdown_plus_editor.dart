@@ -3308,30 +3308,50 @@ class _MarkdownPlusEditorState extends State<MarkdownPlusEditor>
         continue;
       }
 
-      // Handle hide block boundaries
-      if (trimmed.startsWith('[hide-') && !inHideBlock) {
-        final match = RegExp(
-          r'^\[(hide-text|hide-attachment)(.*)\]$',
+      // Handle hide block boundaries. Opening and closing tags may share a line
+      // with the body (server-side HIDDEN_BLOCK_PATTERN is non-greedy and
+      // DOTALL), so a single line can be a complete block. Treating every
+      // opening tag as the start of a multi-line block swallowed everything
+      // after it because the closing tag never stood alone on a line.
+      final hideOpen = RegExp(
+        r'^\[(hide-text|hide-attachment)\b(.*?)\]',
+        caseSensitive: false,
+      ).firstMatch(trimmed);
+      if (hideOpen != null && !inHideBlock) {
+        final type = hideOpen.group(1)!.toLowerCase();
+        final closedOnSameLine = RegExp(
+          '\\[\\s*/\\s*$type\\s*\\]',
           caseSensitive: false,
-        ).firstMatch(trimmed);
-        if (match != null) {
-          if (currentBlockLines.isNotEmpty) {
-            blocks.add(
-              MarkdownBlock(blockStartLine, currentBlockLines.join('\n')),
-            );
-            currentBlockLines = [];
-          }
-          inHideBlock = true;
-          hideBlockType = match.group(1)!.toLowerCase();
-          blockStartLine = i + 1;
-          currentBlockLines.add(line);
-          continue;
+        ).hasMatch(trimmed.substring(hideOpen.end));
+
+        if (currentBlockLines.isNotEmpty) {
+          blocks.add(
+            MarkdownBlock(blockStartLine, currentBlockLines.join('\n')),
+          );
+          currentBlockLines = [];
         }
+        blockStartLine = i + 1;
+        currentBlockLines.add(line);
+
+        if (closedOnSameLine) {
+          blocks.add(
+            MarkdownBlock(blockStartLine, currentBlockLines.join('\n')),
+          );
+          currentBlockLines = [];
+          blockStartLine = i + 2;
+        } else {
+          inHideBlock = true;
+          hideBlockType = type;
+        }
+        continue;
       }
 
       if (inHideBlock) {
         currentBlockLines.add(line);
-        if (trimmed.toLowerCase() == '[/$hideBlockType]') {
+        if (RegExp(
+          '\\[\\s*/\\s*$hideBlockType\\s*\\]',
+          caseSensitive: false,
+        ).hasMatch(trimmed)) {
           blocks.add(
             MarkdownBlock(blockStartLine, currentBlockLines.join('\n')),
           );
