@@ -37,15 +37,12 @@ void main() {
   testWidgets('hide block closed on its opening line keeps its body', (
     tester,
   ) async {
-    final texts = await renderPreviewTexts(
-      tester,
-      '''
+    final texts = await renderPreviewTexts(tester, '''
 [hide-text price=5 show="隐藏的核心参数"]这一段购买后可见：核心参数是 `retry=3`、`timeout=15s`。[/hide-text]
 
 [hide-attachment price=10 show="源码包"]购买后可下载：`windblog-src.zip`。[/hide-attachment]
 
-尾段文本。''',
-    );
+尾段文本。''');
 
     expect(texts, contains('隐藏的核心参数'));
     expect(texts, contains('5 积分'));
@@ -60,17 +57,14 @@ void main() {
   testWidgets('hide block spanning lines keeps body and stops at its tag', (
     tester,
   ) async {
-    final texts = await renderPreviewTexts(
-      tester,
-      '''
+    final texts = await renderPreviewTexts(tester, '''
 [hide-text price=3 show="跨行隐藏块"]
 第一段隐藏内容
 
 第二段隐藏内容
 [/hide-text]
 
-收尾段落。''',
-    );
+收尾段落。''');
 
     expect(texts, contains('跨行隐藏块'));
     expect(texts, contains('3 积分'));
@@ -82,14 +76,11 @@ void main() {
   testWidgets('hide block ending on its content line keeps body', (
     tester,
   ) async {
-    final texts = await renderPreviewTexts(
-      tester,
-      '''
+    final texts = await renderPreviewTexts(tester, '''
 [hide-attachment price=7 show="半行闭合"]
 附件说明写在结束标签同一行[/hide-attachment]
 
-收尾段落。''',
-    );
+收尾段落。''');
 
     expect(texts, contains('半行闭合'));
     expect(texts, contains('7 积分'));
@@ -100,15 +91,12 @@ void main() {
   testWidgets('shortcode-looking text after a hide block stays outside it', (
     tester,
   ) async {
-    final texts = await renderPreviewTexts(
-      tester,
-      '''
+    final texts = await renderPreviewTexts(tester, '''
 [hide-text price=1 show="锁定项"]秘密内容[/hide-text]
 
 [store-item id=1]
 
-普通段落。''',
-    );
+普通段落。''');
 
     expect(texts, contains('锁定项'));
     expect(texts, contains('秘密内容'));
@@ -121,9 +109,7 @@ void main() {
   testWidgets('legacy inline shortcodes render for quoted attributes', (
     tester,
   ) async {
-    final texts = await renderPreviewTexts(
-      tester,
-      '''
+    final texts = await renderPreviewTexts(tester, '''
 [hide-image url='/uploads/a.png']
 
 [hide-image url="/uploads/b.png"]
@@ -134,13 +120,25 @@ void main() {
 
 [store-item id='7']
 
-[store-item id=8]
-''',
-    );
+[store-item id="8"]
 
-    expect(texts, contains('付费图片已隐藏：购买文章后解锁。'));
-    expect(texts, contains('专属附件已隐藏：购买文章后解锁。'));
+[store-item id=9]
+''');
+
+    expect(texts.where((t) => t == '付费图片已隐藏：购买文章后解锁。').length, 2);
+    expect(texts.where((t) => t == '专属附件已隐藏：购买文章后解锁。').length, 2);
     expect(texts, contains('商店物品引用 (ID: 7)'));
     expect(texts, contains('商店物品引用 (ID: 8)'));
+    expect(texts, contains('商店物品引用 (ID: 9)'));
+    // Unparsed raw shortcode text must never leak into the rendered preview.
+    expect(
+      texts.any(
+        (t) =>
+            t.contains('[hide-image') ||
+            t.contains('[attachment') ||
+            t.contains('[store-item'),
+      ),
+      isFalse,
+    );
   });
 }
