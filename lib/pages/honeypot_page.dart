@@ -606,40 +606,71 @@ class _HoneypotPageState extends State<HoneypotPage>
             : _events.isEmpty
             ? const AdminStatusView.empty(title: '当前筛选条件下没有攻击事件')
             : Card(
-                child: ListView.separated(
-                  itemCount: _events.length,
-                  separatorBuilder: (_, _) => const Divider(height: 1),
-                  itemBuilder: (context, index) {
-                    final event = _events[index];
-                    final rules = _asList(
-                      event['matchedRules'],
-                    ).map((key) => _ruleLabel(key.toString())).join('、');
-                    return ListTile(
-                      leading: CircleAvatar(
-                        backgroundColor: event['action'] == 'BLOCK'
-                            ? Colors.red.withValues(alpha: .12)
-                            : Colors.orange.withValues(alpha: .12),
-                        child: Icon(
-                          event['action'] == 'BLOCK'
-                              ? Icons.block
-                              : Icons.visibility,
-                          color: event['action'] == 'BLOCK'
-                              ? Colors.red
-                              : Colors.orange,
-                        ),
-                      ),
-                      title: Text(
-                        '${event['method']} ${event['requestUri']}',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      subtitle: Text(
-                        '${event['clientIp']} · $rules · ${DateTimeFormatter.formatHuman(context, event['createdAt'])}',
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      trailing: const Icon(Icons.chevron_right),
-                      onTap: () => _showEvent(event),
+                child: AdminPinScopeBuilder(
+                  builder: (context) {
+                    const pinScope = 'honeypot_events';
+                    Object eventIdOf(Map<String, dynamic> event) =>
+                        event['id'] ??
+                        '${event['clientIp']}:${event['requestUri']}:${event['createdAt']}';
+                    final displayEvents = AdminLocalPinStore.instance
+                        .sortWithPinned(pinScope, _events, eventIdOf);
+                    return ListView.separated(
+                      itemCount: displayEvents.length,
+                      separatorBuilder: (_, _) => const Divider(height: 1),
+                      itemBuilder: (context, index) {
+                        final event = displayEvents[index];
+                        final eventId = eventIdOf(event);
+                        final pinned = AdminLocalPinStore.instance.isPinned(
+                          pinScope,
+                          eventId,
+                        );
+                        final rules = _asList(
+                          event['matchedRules'],
+                        ).map((key) => _ruleLabel(key.toString())).join('、');
+                        return ListTile(
+                          leading: CircleAvatar(
+                            backgroundColor: event['action'] == 'BLOCK'
+                                ? Colors.red.withValues(alpha: .12)
+                                : Colors.orange.withValues(alpha: .12),
+                            child: Icon(
+                              event['action'] == 'BLOCK'
+                                  ? Icons.block
+                                  : Icons.visibility,
+                              color: event['action'] == 'BLOCK'
+                                  ? Colors.red
+                                  : Colors.orange,
+                            ),
+                          ),
+                          title: Row(
+                            children: [
+                              if (pinned) ...[
+                                const AdminPinnedBadge(),
+                                const SizedBox(width: 6),
+                              ],
+                              Expanded(
+                                child: Text(
+                                  '${event['method']} ${event['requestUri']}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            ],
+                          ),
+                          subtitle: Text(
+                            '${event['clientIp']} · $rules · ${DateTimeFormatter.formatHuman(context, event['createdAt'])}',
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          trailing: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              AdminPinButton(scope: pinScope, itemId: eventId),
+                              const Icon(Icons.chevron_right),
+                            ],
+                          ),
+                          onTap: () => _showEvent(event),
+                        );
+                      },
                     );
                   },
                 ),

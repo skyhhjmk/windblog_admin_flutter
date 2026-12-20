@@ -689,8 +689,11 @@ class _TranslationsPageState extends State<TranslationsPage> {
     );
   }
 
+  static const String _pinScope = 'translations';
+
   Widget _buildMobileCard(TranslationItem item) {
     final selected = _selected.contains(item.id);
+    final pinned = AdminLocalPinStore.instance.isPinned(_pinScope, item.id);
     return Card(
       margin: const EdgeInsets.only(bottom: 10),
       child: Padding(
@@ -709,6 +712,10 @@ class _TranslationsPageState extends State<TranslationsPage> {
                   Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
+                      if (pinned) ...[
+                        const AdminPinnedBadge(),
+                        const SizedBox(width: 6),
+                      ],
                       Expanded(
                         child: Text(
                           item.displayTitle,
@@ -747,6 +754,7 @@ class _TranslationsPageState extends State<TranslationsPage> {
                           ),
                         ),
                       const Spacer(),
+                      AdminPinButton(scope: _pinScope, itemId: item.id),
                       _rowActions(item, compact: true),
                     ],
                   ),
@@ -761,6 +769,7 @@ class _TranslationsPageState extends State<TranslationsPage> {
 
   Widget _buildDesktopRow(TranslationItem item) {
     final selected = _selected.contains(item.id);
+    final pinned = AdminLocalPinStore.instance.isPinned(_pinScope, item.id);
     return InkWell(
       onTap: () => _openEditor(item),
       child: Padding(
@@ -776,11 +785,21 @@ class _TranslationsPageState extends State<TranslationsPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    item.displayTitle,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  Row(
+                    children: [
+                      if (pinned) ...[
+                        const AdminPinnedBadge(),
+                        const SizedBox(width: 6),
+                      ],
+                      Expanded(
+                        child: Text(
+                          item.displayTitle,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontWeight: FontWeight.w600),
+                        ),
+                      ),
+                    ],
                   ),
                   const SizedBox(height: 2),
                   Text(
@@ -806,10 +825,13 @@ class _TranslationsPageState extends State<TranslationsPage> {
             SizedBox(width: 104, child: _statusChip(item)),
             const SizedBox(width: 8),
             SizedBox(
-              width: 140,
-              child: Align(
-                alignment: Alignment.centerRight,
-                child: _rowActions(item),
+              width: 172,
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  AdminPinButton(scope: _pinScope, itemId: item.id),
+                  _rowActions(item),
+                ],
               ),
             ),
           ],
@@ -858,7 +880,7 @@ class _TranslationsPageState extends State<TranslationsPage> {
           ),
           const SizedBox(width: 8),
           const SizedBox(
-            width: 140,
+            width: 172,
             child: Align(
               alignment: Alignment.centerRight,
               child: Text('操作', style: TextStyle(fontWeight: FontWeight.w600)),
@@ -878,23 +900,32 @@ class _TranslationsPageState extends State<TranslationsPage> {
             : null,
       );
     }
-    if (mobile) {
-      return ListView(
-        padding: const EdgeInsets.only(bottom: 12),
-        children: _items.map(_buildMobileCard).toList(),
-      );
-    }
-    return Card(
-      clipBehavior: Clip.antiAlias,
-      child: ListView.separated(
-        itemCount: _items.length + 1,
-        separatorBuilder: (_, index) =>
-            index == 0 ? const SizedBox.shrink() : const Divider(height: 1),
-        itemBuilder: (_, index) {
-          if (index == 0) return _desktopHeader();
-          return _buildDesktopRow(_items[index - 1]);
-        },
-      ),
+    return AdminPinScopeBuilder(
+      builder: (context) {
+        final displayItems = AdminLocalPinStore.instance.sortWithPinned(
+          _pinScope,
+          _items,
+          (item) => item.id,
+        );
+        if (mobile) {
+          return ListView(
+            padding: const EdgeInsets.only(bottom: 12),
+            children: displayItems.map(_buildMobileCard).toList(),
+          );
+        }
+        return Card(
+          clipBehavior: Clip.antiAlias,
+          child: ListView.separated(
+            itemCount: displayItems.length + 1,
+            separatorBuilder: (_, index) =>
+                index == 0 ? const SizedBox.shrink() : const Divider(height: 1),
+            itemBuilder: (_, index) {
+              if (index == 0) return _desktopHeader();
+              return _buildDesktopRow(displayItems[index - 1]);
+            },
+          ),
+        );
+      },
     );
   }
 

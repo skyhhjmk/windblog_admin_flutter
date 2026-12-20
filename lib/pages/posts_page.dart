@@ -379,6 +379,8 @@ class _PostsPageState extends State<PostsPage> {
     }
   }
 
+  static const String _pinScope = 'posts';
+
   Widget _buildListView() {
     if (items.isEmpty) {
       return AdminStatusView.empty(
@@ -389,31 +391,40 @@ class _PostsPageState extends State<PostsPage> {
       );
     }
     final isPhone = AdminBreakpoints.isPhone(context);
-    if (isPhone) {
-      return ListView.separated(
-        physics: const BouncingScrollPhysics(),
-        padding: const EdgeInsets.only(bottom: 12),
-        itemCount: items.length,
-        separatorBuilder: (_, index) => const SizedBox(height: 10),
-        itemBuilder: (_, i) => _buildMobilePostCard(items[i]),
-      );
-    }
-    return Card(
-      clipBehavior: Clip.antiAlias,
-      child: Column(
-        children: [
-          _buildTableHeader(),
-          const Divider(height: 1),
-          Expanded(
-            child: ListView.separated(
-              physics: const BouncingScrollPhysics(),
-              itemCount: items.length,
-              separatorBuilder: (_, index) => const Divider(height: 1),
-              itemBuilder: (_, i) => _buildDesktopPostRow(items[i]),
-            ),
+    return AdminPinScopeBuilder(
+      builder: (context) {
+        final displayItems = AdminLocalPinStore.instance.sortWithPinned(
+          _pinScope,
+          items,
+          (it) => it.id,
+        );
+        if (isPhone) {
+          return ListView.separated(
+            physics: const BouncingScrollPhysics(),
+            padding: const EdgeInsets.only(bottom: 12),
+            itemCount: displayItems.length,
+            separatorBuilder: (_, index) => const SizedBox(height: 10),
+            itemBuilder: (_, i) => _buildMobilePostCard(displayItems[i]),
+          );
+        }
+        return Card(
+          clipBehavior: Clip.antiAlias,
+          child: Column(
+            children: [
+              _buildTableHeader(),
+              const Divider(height: 1),
+              Expanded(
+                child: ListView.separated(
+                  physics: const BouncingScrollPhysics(),
+                  itemCount: displayItems.length,
+                  separatorBuilder: (_, index) => const Divider(height: 1),
+                  itemBuilder: (_, i) => _buildDesktopPostRow(displayItems[i]),
+                ),
+              ),
+            ],
           ),
-        ],
-      ),
+        );
+      },
     );
   }
 
@@ -462,7 +473,7 @@ class _PostsPageState extends State<PostsPage> {
             child: Text('更新时间', style: TextStyle(fontWeight: FontWeight.w600)),
           ),
           const SizedBox(
-            width: 96,
+            width: 120,
             child: Text(
               '操作',
               textAlign: TextAlign.right,
@@ -476,6 +487,7 @@ class _PostsPageState extends State<PostsPage> {
 
   Widget _buildDesktopPostRow(PostItem it) {
     final selected = _selected.contains(it.id);
+    final pinned = AdminLocalPinStore.instance.isPinned(_pinScope, it.id);
     final showAuthor = !AdminBreakpoints.isTablet(context);
     return InkWell(
       onTap: () => createOrEdit(item: it),
@@ -497,6 +509,10 @@ class _PostsPageState extends State<PostsPage> {
                 children: [
                   Row(
                     children: [
+                      if (pinned) ...[
+                        const AdminPinnedBadge(),
+                        const SizedBox(width: 6),
+                      ],
                       Flexible(
                         child: Text(
                           it.zhTitle.isEmpty ? it.slug : it.zhTitle,
@@ -624,10 +640,11 @@ class _PostsPageState extends State<PostsPage> {
               ),
             ),
             SizedBox(
-              width: 96,
+              width: 120,
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.end,
                 children: [
+                  AdminPinButton(scope: _pinScope, itemId: it.id),
                   IconButton(
                     icon: const Icon(
                       Icons.bolt,
@@ -654,6 +671,7 @@ class _PostsPageState extends State<PostsPage> {
 
   Widget _buildMobilePostCard(PostItem it) {
     final selected = _selected.contains(it.id);
+    final pinned = AdminLocalPinStore.instance.isPinned(_pinScope, it.id);
     return Card(
       margin: EdgeInsets.zero,
       child: InkWell(
@@ -674,6 +692,10 @@ class _PostsPageState extends State<PostsPage> {
                     Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
+                        if (pinned) ...[
+                          const AdminPinnedBadge(),
+                          const SizedBox(width: 6),
+                        ],
                         Expanded(
                           child: Text(
                             it.zhTitle.isEmpty ? it.slug : it.zhTitle,
@@ -724,7 +746,13 @@ class _PostsPageState extends State<PostsPage> {
                 ),
               ),
               const SizedBox(width: 4),
-              _buildPostActions(it),
+              Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  AdminPinButton(scope: _pinScope, itemId: it.id),
+                  _buildPostActions(it),
+                ],
+              ),
             ],
           ),
         ),

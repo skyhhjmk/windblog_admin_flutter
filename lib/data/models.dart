@@ -5444,3 +5444,172 @@ class WespEgressProbeResult {
     );
   }
 }
+
+class AdItem {
+  const AdItem({
+    required this.id,
+    required this.title,
+    this.description,
+    required this.creativeType,
+    this.imageUrl,
+    this.mediaId,
+    required this.targetUrl,
+    this.badgeText,
+    this.ctaText,
+    required this.openInNewTab,
+    required this.enabled,
+    this.startsAt,
+    this.endsAt,
+    this.rawPromoText,
+    required this.clickCount,
+    this.createdAt,
+    this.updatedAt,
+    this.boundSlots = const [],
+  });
+
+  final int id;
+  final String title;
+  final String? description;
+  final String creativeType;
+  final String? imageUrl;
+  final int? mediaId;
+  final String targetUrl;
+  final String? badgeText;
+  final String? ctaText;
+  final bool openInNewTab;
+  final bool enabled;
+  final DateTime? startsAt;
+  final DateTime? endsAt;
+  final String? rawPromoText;
+  final int clickCount;
+  final DateTime? createdAt;
+  final DateTime? updatedAt;
+  final List<String> boundSlots;
+
+  factory AdItem.fromMap(Map<String, dynamic> map) {
+    return AdItem(
+      id: toInt(map['id']) ?? 0,
+      title: map['title']?.toString() ?? '',
+      description: map['description']?.toString(),
+      creativeType: map['creativeType']?.toString() ?? 'IMAGE',
+      imageUrl: map['imageUrl']?.toString(),
+      mediaId: toInt(map['mediaId']),
+      targetUrl: map['targetUrl']?.toString() ?? '',
+      badgeText: map['badgeText']?.toString(),
+      ctaText: map['ctaText']?.toString(),
+      openInNewTab: toBool(map['openInNewTab']) ?? true,
+      enabled: toBool(map['enabled']) ?? true,
+      startsAt: parseDate(map['startsAt']),
+      endsAt: parseDate(map['endsAt']),
+      rawPromoText: map['rawPromoText']?.toString(),
+      clickCount: toInt(map['clickCount']) ?? 0,
+      createdAt: parseDate(map['createdAt']),
+      updatedAt: parseDate(map['updatedAt']),
+      boundSlots: toStringList(map['boundSlots']) ?? const [],
+    );
+  }
+}
+
+class AdPlacementItem {
+  const AdPlacementItem({
+    required this.id,
+    required this.adId,
+    required this.sortOrder,
+    required this.enabled,
+    required this.adTitle,
+    required this.adCreativeType,
+    this.adImageUrl,
+    required this.adTargetUrl,
+    required this.adEnabled,
+  });
+
+  final int id;
+  final int adId;
+  final int sortOrder;
+  final bool enabled;
+  final String adTitle;
+  final String adCreativeType;
+  final String? adImageUrl;
+  final String adTargetUrl;
+  final bool adEnabled;
+
+  factory AdPlacementItem.fromMap(Map<String, dynamic> map) {
+    return AdPlacementItem(
+      id: toInt(map['id']) ?? 0,
+      adId: toInt(map['adId']) ?? 0,
+      sortOrder: toInt(map['sortOrder']) ?? 0,
+      enabled: toBool(map['enabled']) ?? true,
+      adTitle: map['adTitle']?.toString() ?? '',
+      adCreativeType: map['adCreativeType']?.toString() ?? 'IMAGE',
+      adImageUrl: map['adImageUrl']?.toString(),
+      adTargetUrl: map['adTargetUrl']?.toString() ?? '',
+      adEnabled: toBool(map['adEnabled']) ?? true,
+    );
+  }
+}
+
+class AdPlacement {
+  const AdPlacement({
+    required this.id,
+    required this.slotKey,
+    required this.name,
+    this.description,
+    required this.pageScope,
+    required this.enabled,
+    required this.rotationMode,
+    required this.autoplayIntervalMs,
+    required this.showIndicators,
+    required this.showControls,
+    required this.maxHeight,
+    required this.device,
+    required this.inFeedStartIndex,
+    required this.inFeedInterval,
+    required this.inFeedMaxCount,
+    this.updatedAt,
+    this.items = const [],
+  });
+
+  final int id;
+  final String slotKey;
+  final String name;
+  final String? description;
+  final String pageScope;
+  final bool enabled;
+  final String rotationMode;
+  final int autoplayIntervalMs;
+  final bool showIndicators;
+  final bool showControls;
+  final int maxHeight;
+  final String device;
+  final int inFeedStartIndex;
+  final int inFeedInterval;
+  final int inFeedMaxCount;
+  final DateTime? updatedAt;
+  final List<AdPlacementItem> items;
+
+  factory AdPlacement.fromMap(Map<String, dynamic> map) {
+    final rawItems = map['items'] is List ? map['items'] as List : const [];
+    return AdPlacement(
+      id: toInt(map['id']) ?? 0,
+      slotKey: map['slotKey']?.toString() ?? '',
+      name: map['name']?.toString() ?? '',
+      description: map['description']?.toString(),
+      pageScope: map['pageScope']?.toString() ?? 'global',
+      enabled: toBool(map['enabled']) ?? true,
+      rotationMode: map['rotationMode']?.toString() ?? 'CAROUSEL',
+      autoplayIntervalMs: toInt(map['autoplayIntervalMs']) ?? 5000,
+      showIndicators: toBool(map['showIndicators']) ?? true,
+      showControls: toBool(map['showControls']) ?? true,
+      maxHeight: toInt(map['maxHeight']) ?? 220,
+      device: map['device']?.toString() ?? 'all',
+      inFeedStartIndex: toInt(map['inFeedStartIndex']) ?? 2,
+      inFeedInterval: toInt(map['inFeedInterval']) ?? 3,
+      inFeedMaxCount: toInt(map['inFeedMaxCount']) ?? 3,
+      updatedAt: parseDate(map['updatedAt']),
+      items: rawItems
+          .whereType<Map>()
+          .map((e) => AdPlacementItem.fromMap(Map<String, dynamic>.from(e)))
+          .toList(),
+    );
+  }
+}

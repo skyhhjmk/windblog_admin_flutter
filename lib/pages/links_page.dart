@@ -336,9 +336,7 @@ class _LinksPageState extends State<LinksPage>
       builder: (dialogContext) => StatefulBuilder(
         builder: (dialogContext, setDialogState) => AlertDialog(
           title: Text(
-            singleLink == null
-                ? '批量发送友链更新通知'
-                : '向「${singleLink.name}」发送更新通知',
+            singleLink == null ? '批量发送友链更新通知' : '向「${singleLink.name}」发送更新通知',
           ),
           content: SizedBox(
             width: 620,
@@ -368,7 +366,8 @@ class _LinksPageState extends State<LinksPage>
                     onChanged: (_) => setDialogState(() {}),
                     decoration: const InputDecoration(
                       labelText: '附加备注（可选，对应 {admin_note}）',
-                      hintText: '例如：本站已从原域名 old.example.com 迁移到 new.example.com',
+                      hintText:
+                          '例如：本站已从原域名 old.example.com 迁移到 new.example.com',
                       border: OutlineInputBorder(),
                     ),
                   ),
@@ -381,9 +380,10 @@ class _LinksPageState extends State<LinksPage>
                   Container(
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
-                      color: Theme.of(
-                        dialogContext,
-                      ).colorScheme.surfaceContainerHighest.withValues(alpha: 0.45),
+                      color: Theme.of(dialogContext)
+                          .colorScheme
+                          .surfaceContainerHighest
+                          .withValues(alpha: 0.45),
                       borderRadius: BorderRadius.circular(8),
                     ),
                     child: SelectableText(
@@ -782,7 +782,8 @@ class _LinksPageState extends State<LinksPage>
           excludeTypes: filterExcludeTypes,
         );
         allItems.addAll(result.items);
-        if (allItems.length >= result.total || result.items.length < batchSize) {
+        if (allItems.length >= result.total ||
+            result.items.length < batchSize) {
           break;
         }
         page++;
@@ -810,10 +811,7 @@ class _LinksPageState extends State<LinksPage>
       widget.onAuthError();
     } catch (e) {
       if (mounted) {
-        AdminFeedback.showSnackBar(
-          context,
-          SnackBar(content: Text('复制失败：$e')),
-        );
+        AdminFeedback.showSnackBar(context, SnackBar(content: Text('复制失败：$e')));
       }
     } finally {
       if (mounted) {
@@ -831,10 +829,7 @@ class _LinksPageState extends State<LinksPage>
       items = LinkClipboardCodec.decode(rawText);
     } on FormatException catch (e) {
       if (mounted) {
-        AdminFeedback.showSnackBar(
-          context,
-          SnackBar(content: Text(e.message)),
-        );
+        AdminFeedback.showSnackBar(context, SnackBar(content: Text(e.message)));
       }
       return;
     }
@@ -875,7 +870,8 @@ class _LinksPageState extends State<LinksPage>
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(fontSize: 12),
                       ),
-                      trailing: item.navCategory != null &&
+                      trailing:
+                          item.navCategory != null &&
                               item.navCategory!.isNotEmpty
                           ? Chip(
                               label: Text(
@@ -1029,211 +1025,247 @@ class _LinksPageState extends State<LinksPage>
     );
   }
 
+  static const String _pinScope = 'links';
+
   Widget _buildLinkList(List<AdminLinkItem> pageLinks) {
     if (pageLinks.isEmpty) {
       return Center(child: Text(t(context, 'no_links')));
     }
     return Card(
-      child: ListView.separated(
-        itemCount: pageLinks.length,
-        separatorBuilder: (context, index) => const Divider(height: 1),
-        itemBuilder: (context, index) {
-          final link = pageLinks[index];
-          return ListTile(
-            leading: _LinkIconAvatar(url: link.icon, api: widget.api),
-            title: Text('#${link.id} · ${link.name}'),
-            subtitle: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(link.url, style: const TextStyle(fontSize: 12)),
-                if (link.description != null)
-                  Text(
-                    link.description!,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(color: Colors.grey.shade600, fontSize: 12),
-                  ),
-                Padding(
-                  padding: const EdgeInsets.only(top: 6),
-                  child: Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
-                    children: [
-                      if (link.navCategory != null &&
-                          link.navCategory!.trim().isNotEmpty)
-                        _buildNavCategoryChip(link.navCategory!.trim()),
-                      _buildApplicationStatusChip(link),
-                      _buildRegionChip(link),
-                      _buildAvailabilityChip(link),
-                      _buildBacklinkChip(link),
-                      _buildKeywordFraudChip(link),
+      child: AdminPinScopeBuilder(
+        builder: (context) {
+          final displayLinks = AdminLocalPinStore.instance.sortWithPinned(
+            _pinScope,
+            pageLinks,
+            (link) => link.id,
+          );
+          return ListView.separated(
+            itemCount: displayLinks.length,
+            separatorBuilder: (context, index) => const Divider(height: 1),
+            itemBuilder: (context, index) {
+              final link = displayLinks[index];
+              final pinned = AdminLocalPinStore.instance.isPinned(
+                _pinScope,
+                link.id,
+              );
+              return ListTile(
+                leading: _LinkIconAvatar(url: link.icon, api: widget.api),
+                title: Row(
+                  children: [
+                    if (pinned) ...[
+                      const AdminPinnedBadge(),
+                      const SizedBox(width: 6),
                     ],
-                  ),
+                    Expanded(
+                      child: Text(
+                        '#${link.id} · ${link.name}',
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ],
                 ),
-                if (link.autoHideMessage.isNotEmpty)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 6),
-                    child: Text(
-                      link.autoHideMessage,
-                      style: const TextStyle(
-                        color: Colors.deepOrange,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
+                subtitle: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(link.url, style: const TextStyle(fontSize: 12)),
+                    if (link.description != null)
+                      Text(
+                        link.description!,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: Colors.grey.shade600,
+                          fontSize: 12,
+                        ),
+                      ),
+                    Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: [
+                          if (link.navCategory != null &&
+                              link.navCategory!.trim().isNotEmpty)
+                            _buildNavCategoryChip(link.navCategory!.trim()),
+                          _buildApplicationStatusChip(link),
+                          _buildRegionChip(link),
+                          _buildAvailabilityChip(link),
+                          _buildBacklinkChip(link),
+                          _buildKeywordFraudChip(link),
+                        ],
                       ),
                     ),
-                  ),
-                if (link.applicationStatus == 2 && link.placementType != null)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 8),
-                    child: Text(
-                      _buildPlacementDescription(link),
-                      style: TextStyle(
-                        color: Colors.grey.shade700,
-                        fontSize: 12,
+                    if (link.autoHideMessage.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 6),
+                        child: Text(
+                          link.autoHideMessage,
+                          style: const TextStyle(
+                            color: Colors.deepOrange,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
                       ),
+                    if (link.applicationStatus == 2 &&
+                        link.placementType != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 8),
+                        child: Text(
+                          _buildPlacementDescription(link),
+                          style: TextStyle(
+                            color: Colors.grey.shade700,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ),
+                    if (link.type == 3)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 6),
+                        child: Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: [
+                            Chip(
+                              label: Text(
+                                '引用文章 ${link.referencedPostCount}',
+                                style: const TextStyle(fontSize: 10),
+                              ),
+                              visualDensity: VisualDensity.compact,
+                            ),
+                            Chip(
+                              label: Text(
+                                '总引用 ${link.referenceCount}',
+                                style: const TextStyle(fontSize: 10),
+                              ),
+                              visualDensity: VisualDensity.compact,
+                            ),
+                            if (link.referenceCount == 0)
+                              Builder(
+                                builder: (context) {
+                                  final isDark =
+                                      Theme.of(context).brightness ==
+                                      Brightness.dark;
+                                  return Chip(
+                                    label: Text(
+                                      '无引用，可删除',
+                                      style: TextStyle(
+                                        fontSize: 10,
+                                        color: isDark
+                                            ? Colors.orange.shade200
+                                            : Colors.orange.shade900,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                    backgroundColor: isDark
+                                        ? const Color(
+                                            0xFF78350F,
+                                          ).withValues(alpha: 0.35)
+                                        : Colors.orange.shade50,
+                                    side: BorderSide(
+                                      color: isDark
+                                          ? Colors.orange.shade800.withValues(
+                                              alpha: 0.5,
+                                            )
+                                          : Colors.orange.shade200,
+                                    ),
+                                    visualDensity: VisualDensity.compact,
+                                  );
+                                },
+                              ),
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
+                onTap: () async {
+                  await _openLinkEditor(initialLink: link);
+                },
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    AdminPinButton(scope: _pinScope, itemId: link.id),
+                    if (link.applicationStatus == 2)
+                      IconButton(
+                        tooltip: '通过申请',
+                        icon: const Icon(
+                          Icons.check_circle_outline,
+                          color: Colors.green,
+                        ),
+                        onPressed: () => _reviewApplication(link, true),
+                      ),
+                    if (link.applicationStatus == 2)
+                      IconButton(
+                        tooltip: '拒绝申请',
+                        icon: const Icon(
+                          Icons.cancel_outlined,
+                          color: Colors.orange,
+                        ),
+                        onPressed: () => _reviewApplication(link, false),
+                      ),
+                    if (link.type != 3 && link.applicationStatus == 1)
+                      IconButton(
+                        tooltip: (link.email?.trim().isNotEmpty ?? false)
+                            ? '发送本站信息变更通知'
+                            : '该友链未填写邮箱，无法发送通知',
+                        icon: const Icon(Icons.forward_to_inbox_outlined),
+                        onPressed: (link.email?.trim().isNotEmpty ?? false)
+                            ? () =>
+                                  _openSiteUpdateNoticeDialog(singleLink: link)
+                            : null,
+                      ),
+                    if (link.type != 3 && link.applicationStatus == 1)
+                      IconButton(
+                        tooltip: '立即执行多节点检测',
+                        icon: _checkingLinkIds.contains(link.id)
+                            ? const SizedBox(
+                                width: 20,
+                                height: 20,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              )
+                            : const Icon(Icons.monitor_heart_outlined),
+                        onPressed: _checkingLinkIds.contains(link.id)
+                            ? null
+                            : () => _checkLink(link),
+                      ),
+                    if (link.type != 3)
+                      IconButton(
+                        tooltip: '查看节点检测记录',
+                        icon: const Icon(Icons.receipt_long_outlined),
+                        onPressed: () => _showMonitorLogs(link),
+                      ),
+                    IconButton(
+                      tooltip: '复制链接到剪贴板',
+                      icon: const Icon(Icons.content_copy_outlined),
+                      onPressed: () => _copySingleLinkToClipboard(link),
                     ),
-                  ),
-                if (link.type == 3)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 6),
-                    child: Wrap(
-                      spacing: 6,
-                      runSpacing: 6,
-                      children: [
-                        Chip(
+                    if (link.status == 2)
+                      Padding(
+                        padding: const EdgeInsets.only(right: 8),
+                        child: Chip(
                           label: Text(
-                            '引用文章 ${link.referencedPostCount}',
+                            t(context, 'disabled'),
                             style: const TextStyle(fontSize: 10),
                           ),
                           visualDensity: VisualDensity.compact,
                         ),
-                        Chip(
-                          label: Text(
-                            '总引用 ${link.referenceCount}',
-                            style: const TextStyle(fontSize: 10),
-                          ),
-                          visualDensity: VisualDensity.compact,
-                        ),
-                        if (link.referenceCount == 0)
-                          Builder(
-                            builder: (context) {
-                              final isDark =
-                                  Theme.of(context).brightness ==
-                                  Brightness.dark;
-                              return Chip(
-                                label: Text(
-                                  '无引用，可删除',
-                                  style: TextStyle(
-                                    fontSize: 10,
-                                    color: isDark
-                                        ? Colors.orange.shade200
-                                        : Colors.orange.shade900,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                                backgroundColor: isDark
-                                    ? const Color(
-                                        0xFF78350F,
-                                      ).withValues(alpha: 0.35)
-                                    : Colors.orange.shade50,
-                                side: BorderSide(
-                                  color: isDark
-                                      ? Colors.orange.shade800.withValues(
-                                          alpha: 0.5,
-                                        )
-                                      : Colors.orange.shade200,
-                                ),
-                                visualDensity: VisualDensity.compact,
-                              );
-                            },
-                          ),
-                      ],
+                      ),
+                    IconButton(
+                      icon: const Icon(Icons.edit_outlined),
+                      onPressed: () async {
+                        await _openLinkEditor(initialLink: link);
+                      },
                     ),
-                  ),
-              ],
-            ),
-            onTap: () async {
-              await _openLinkEditor(initialLink: link);
+                    IconButton(
+                      icon: const Icon(Icons.delete_outline, color: Colors.red),
+                      onPressed: () => _deleteLink(link),
+                    ),
+                  ],
+                ),
+              );
             },
-            trailing: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (link.applicationStatus == 2)
-                  IconButton(
-                    tooltip: '通过申请',
-                    icon: const Icon(
-                      Icons.check_circle_outline,
-                      color: Colors.green,
-                    ),
-                    onPressed: () => _reviewApplication(link, true),
-                  ),
-                if (link.applicationStatus == 2)
-                  IconButton(
-                    tooltip: '拒绝申请',
-                    icon: const Icon(
-                      Icons.cancel_outlined,
-                      color: Colors.orange,
-                    ),
-                    onPressed: () => _reviewApplication(link, false),
-                  ),
-                if (link.type != 3 && link.applicationStatus == 1)
-                  IconButton(
-                    tooltip: (link.email?.trim().isNotEmpty ?? false)
-                        ? '发送本站信息变更通知'
-                        : '该友链未填写邮箱，无法发送通知',
-                    icon: const Icon(Icons.forward_to_inbox_outlined),
-                    onPressed: (link.email?.trim().isNotEmpty ?? false)
-                        ? () => _openSiteUpdateNoticeDialog(singleLink: link)
-                        : null,
-                  ),
-                if (link.type != 3 && link.applicationStatus == 1)
-                  IconButton(
-                    tooltip: '立即执行多节点检测',
-                    icon: _checkingLinkIds.contains(link.id)
-                        ? const SizedBox(
-                            width: 20,
-                            height: 20,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Icon(Icons.monitor_heart_outlined),
-                    onPressed: _checkingLinkIds.contains(link.id)
-                        ? null
-                        : () => _checkLink(link),
-                  ),
-                if (link.type != 3)
-                  IconButton(
-                    tooltip: '查看节点检测记录',
-                    icon: const Icon(Icons.receipt_long_outlined),
-                    onPressed: () => _showMonitorLogs(link),
-                  ),
-                IconButton(
-                  tooltip: '复制链接到剪贴板',
-                  icon: const Icon(Icons.content_copy_outlined),
-                  onPressed: () => _copySingleLinkToClipboard(link),
-                ),
-                if (link.status == 2)
-                  Padding(
-                    padding: const EdgeInsets.only(right: 8),
-                    child: Chip(
-                      label: Text(
-                        t(context, 'disabled'),
-                        style: const TextStyle(fontSize: 10),
-                      ),
-                      visualDensity: VisualDensity.compact,
-                    ),
-                  ),
-                IconButton(
-                  icon: const Icon(Icons.edit_outlined),
-                  onPressed: () async {
-                    await _openLinkEditor(initialLink: link);
-                  },
-                ),
-                IconButton(
-                  icon: const Icon(Icons.delete_outline, color: Colors.red),
-                  onPressed: () => _deleteLink(link),
-                ),
-              ],
-            ),
           );
         },
       ),
@@ -1242,11 +1274,7 @@ class _LinksPageState extends State<LinksPage>
 
   Widget _buildNavCategoryChip(String navCategory) {
     return Chip(
-      avatar: const Icon(
-        Icons.folder_outlined,
-        size: 16,
-        color: Colors.indigo,
-      ),
+      avatar: const Icon(Icons.folder_outlined, size: 16, color: Colors.indigo),
       label: Text(navCategory, style: const TextStyle(fontSize: 10)),
       backgroundColor: Colors.indigo.withValues(alpha: 0.08),
       side: BorderSide(color: Colors.indigo.withValues(alpha: 0.3)),

@@ -29,6 +29,7 @@ import 'components/web_stub.dart'
     if (dart.library.js_interop) 'components/web_impl.dart'
     as web_helper;
 import 'utils/storage_service.dart';
+import 'utils/admin_local_pin_store.dart';
 import 'utils/app_theme_controller.dart';
 import 'utils/instance_vault.dart';
 import 'utils/editor_draft_store.dart';
@@ -129,6 +130,10 @@ part 'pages/article_map_page.dart';
 part 'pages/cdn_cache_page.dart';
 part 'pages/static_html_cache_page.dart';
 part 'pages/developer_test_mode_page.dart';
+part 'utils/ad_promo_parser.dart';
+part 'components/ad_poster_uploader.dart';
+part 'components/ad_placement_visualizer.dart';
+part 'pages/ads_management_page.dart';
 
 String _resolveMimeType(PlatformFile file) {
   final candidate = file.path ?? file.name;
@@ -266,6 +271,7 @@ class _SmoothScrollPosition extends ScrollPositionWithSingleContext {
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await AppThemeController.instance.load();
+  await AdminLocalPinStore.instance.load();
   await WindBlogSeeRayAnalytics.initialize();
   runApp(const WindblogAdminApp());
 }

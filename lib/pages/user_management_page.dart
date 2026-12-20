@@ -161,82 +161,105 @@ class _UserManagementPageState extends State<UserManagementPage> {
                 ? const Center(child: CircularProgressIndicator())
                 : users.isEmpty
                 ? Center(child: Text(t(context, 'no_users')))
-                : ListView.separated(
-                    physics: const BouncingScrollPhysics(),
-                    itemCount: users.length,
-                    separatorBuilder: (_, _) => const Divider(height: 1),
-                    itemBuilder: (context, index) {
-                      final user = users[index];
-                      return ListTile(
-                        leading: CircleAvatar(
-                          backgroundColor: Theme.of(
-                            context,
-                          ).colorScheme.primaryContainer,
-                          foregroundColor: Theme.of(
-                            context,
-                          ).colorScheme.onPrimaryContainer,
-                          child: Text(
-                            user.username.isEmpty
-                                ? '?'
-                                : user.username[0].toUpperCase(),
-                          ),
-                        ),
-                        title: Row(
-                          children: [
-                            Text(user.username),
-                            if (user.nickname?.isNotEmpty == true)
-                              Padding(
-                                padding: const EdgeInsets.only(left: 8),
-                                child: Text(
-                                  '(${user.nickname})',
-                                  style: TextStyle(
-                                    color: Theme.of(context).hintColor,
-                                    fontSize: 12,
-                                  ),
-                                ),
+                : AdminPinScopeBuilder(
+                    builder: (context) {
+                      const pinScope = 'users';
+                      final displayUsers = AdminLocalPinStore.instance
+                          .sortWithPinned(pinScope, users, (u) => u.id);
+                      return ListView.separated(
+                        physics: const BouncingScrollPhysics(),
+                        itemCount: displayUsers.length,
+                        separatorBuilder: (_, _) => const Divider(height: 1),
+                        itemBuilder: (context, index) {
+                          final user = displayUsers[index];
+                          final pinned = AdminLocalPinStore.instance.isPinned(
+                            pinScope,
+                            user.id,
+                          );
+                          return ListTile(
+                            leading: CircleAvatar(
+                              backgroundColor: Theme.of(
+                                context,
+                              ).colorScheme.primaryContainer,
+                              foregroundColor: Theme.of(
+                                context,
+                              ).colorScheme.onPrimaryContainer,
+                              child: Text(
+                                user.username.isEmpty
+                                    ? '?'
+                                    : user.username[0].toUpperCase(),
                               ),
-                          ],
-                        ),
-                        subtitle: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text('${user.email} · ${user.roleName}'),
-                            if ((user.lastLoginIp?.isNotEmpty == true) ||
-                                (user.lastLoginLocation?.isNotEmpty == true))
-                              Text(
-                                '${t(context, 'last_login_address', fallback: '最后登录地址')}：${_formatUserLastLoginSummary(context, user)}',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  color: Theme.of(context).hintColor,
-                                  fontSize: 12,
-                                ),
-                              ),
-                            if (user.pointsBalance != null)
-                              Text(
-                                '${t(context, 'points')}：${user.pointsBalance}',
-                                style: TextStyle(
-                                  color: Theme.of(context).colorScheme.primary,
-                                  fontSize: 12,
-                                ),
-                              ),
-                          ],
-                        ),
-                        trailing: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              user.status == 1
-                                  ? t(context, 'active')
-                                  : (user.status == 0
-                                        ? t(context, 'disabled')
-                                        : t(context, 'locked')),
                             ),
-                            const SizedBox(width: 8),
-                            const Icon(Icons.chevron_right),
-                          ],
-                        ),
-                        onTap: () => _openUserManagement(user),
+                            title: Row(
+                              children: [
+                                if (pinned) ...[
+                                  const AdminPinnedBadge(),
+                                  const SizedBox(width: 6),
+                                ],
+                                Text(user.username),
+                                if (user.nickname?.isNotEmpty == true)
+                                  Padding(
+                                    padding: const EdgeInsets.only(left: 8),
+                                    child: Text(
+                                      '(${user.nickname})',
+                                      style: TextStyle(
+                                        color: Theme.of(context).hintColor,
+                                        fontSize: 12,
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                            subtitle: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text('${user.email} · ${user.roleName}'),
+                                if ((user.lastLoginIp?.isNotEmpty == true) ||
+                                    (user.lastLoginLocation?.isNotEmpty ==
+                                        true))
+                                  Text(
+                                    '${t(context, 'last_login_address', fallback: '最后登录地址')}：${_formatUserLastLoginSummary(context, user)}',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      color: Theme.of(context).hintColor,
+                                      fontSize: 12,
+                                    ),
+                                  ),
+                                if (user.pointsBalance != null)
+                                  Text(
+                                    '${t(context, 'points')}：${user.pointsBalance}',
+                                    style: TextStyle(
+                                      color: Theme.of(
+                                        context,
+                                      ).colorScheme.primary,
+                                      fontSize: 12,
+                                    ),
+                                  ),
+                              ],
+                            ),
+                            trailing: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                AdminPinButton(
+                                  scope: pinScope,
+                                  itemId: user.id,
+                                ),
+                                const SizedBox(width: 4),
+                                Text(
+                                  user.status == 1
+                                      ? t(context, 'active')
+                                      : (user.status == 0
+                                            ? t(context, 'disabled')
+                                            : t(context, 'locked')),
+                                ),
+                                const SizedBox(width: 8),
+                                const Icon(Icons.chevron_right),
+                              ],
+                            ),
+                            onTap: () => _openUserManagement(user),
+                          );
+                        },
                       );
                     },
                   ),
@@ -250,6 +273,7 @@ class _UserManagementPageState extends State<UserManagementPage> {
       ),
     );
   }
+
   String _formatUserLastLoginSummary(BuildContext context, UserListItem user) {
     final ip = user.lastLoginIp?.trim() ?? '';
     final location = user.lastLoginLocation?.trim() ?? '';
@@ -469,16 +493,13 @@ class _UserManagementDialogState extends State<_UserManagementDialog> {
                   width: double.infinity,
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
-                    color: Theme.of(context)
-                        .colorScheme
-                        .surfaceContainerHighest
+                    color: Theme.of(context).colorScheme.surfaceContainerHighest
                         .withValues(alpha: 0.4),
                     borderRadius: BorderRadius.circular(8),
                     border: Border.all(
-                      color: Theme.of(context)
-                          .colorScheme
-                          .outlineVariant
-                          .withValues(alpha: 0.6),
+                      color: Theme.of(
+                        context,
+                      ).colorScheme.outlineVariant.withValues(alpha: 0.6),
                     ),
                   ),
                   child: Column(

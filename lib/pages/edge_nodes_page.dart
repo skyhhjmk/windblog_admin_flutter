@@ -167,137 +167,163 @@ class _EdgeNodesPageState extends State<EdgeNodesPage> {
     if (nodes.isEmpty) {
       return const Center(child: Text('暂无边缘节点配置'));
     }
-    return ListView.builder(
-      itemCount: nodes.length,
-      itemBuilder: (context, index) {
-        final node = nodes[index];
-        final dataStatus = dataStatuses[node.nodeId];
-        return Card(
-          margin: const EdgeInsets.only(bottom: 8),
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
+    const pinScope = 'edge_nodes';
+    return AdminPinScopeBuilder(
+      builder: (context) {
+        final displayNodes = AdminLocalPinStore.instance.sortWithPinned(
+          pinScope,
+          nodes,
+          (n) => n.nodeId,
+        );
+        return ListView.builder(
+          itemCount: displayNodes.length,
+          itemBuilder: (context, index) {
+            final node = displayNodes[index];
+            final pinned = AdminLocalPinStore.instance.isPinned(
+              pinScope,
+              node.nodeId,
+            );
+            final dataStatus = dataStatuses[node.nodeId];
+            return Card(
+              margin: const EdgeInsets.only(bottom: 8),
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Icon(
-                      Icons.router,
-                      color: node.status == 'ONLINE'
-                          ? Colors.green
-                          : Colors.grey,
+                    Row(
+                      children: [
+                        Icon(
+                          Icons.router,
+                          color: node.status == 'ONLINE'
+                              ? Colors.green
+                              : Colors.grey,
+                        ),
+                        const SizedBox(width: 8),
+                        if (pinned) ...[
+                          const AdminPinnedBadge(),
+                          const SizedBox(width: 6),
+                        ],
+                        Text(
+                          node.name.isNotEmpty ? node.name : node.nodeId,
+                          style: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        const SizedBox(width: 4),
+                        AdminPinButton(scope: pinScope, itemId: node.nodeId),
+                        const SizedBox(width: 8),
+                        _buildBadge(
+                          node.region.code.toUpperCase(),
+                          Colors.blue,
+                        ),
+                        const SizedBox(width: 4),
+                        _buildBadge(
+                          _connectionTypeLabel(node.connectionType),
+                          Colors.orange,
+                        ),
+                        const SizedBox(width: 4),
+                        if (node.certificateSerial != null)
+                          _buildBadge(
+                            node.certificateRevoked
+                                ? '已吊销'
+                                : (node.certificateExpiry != null &&
+                                          node.certificateExpiry!.isBefore(
+                                            DateTime.now(),
+                                          )
+                                      ? '已过期'
+                                      : (node.isTrusted ? '可信' : '待连接')),
+                            node.certificateRevoked
+                                ? Colors.red
+                                : (node.certificateExpiry != null &&
+                                          node.certificateExpiry!.isBefore(
+                                            DateTime.now(),
+                                          )
+                                      ? Colors.orange
+                                      : (node.isTrusted
+                                            ? Colors.green
+                                            : Colors.blue)),
+                          ),
+                        const SizedBox(width: 4),
+                        if (dataStatus != null)
+                          _buildBadge(
+                            node.connectionType == EdgeConnectionType.wesp
+                                ? (dataStatus.primaryOnline
+                                      ? 'WESP在线'
+                                      : 'WESP待同步')
+                                : (dataStatus.persistentChannelOnline
+                                      ? '通道在线'
+                                      : '通道离线'),
+                            node.connectionType == EdgeConnectionType.wesp
+                                ? (dataStatus.primaryOnline
+                                      ? Colors.green
+                                      : Colors.orange)
+                                : (dataStatus.persistentChannelOnline
+                                      ? Colors.green
+                                      : Colors.red),
+                          ),
+                        const SizedBox(width: 4),
+                        if (dataStatus != null && dataStatus.readOnly)
+                          _buildBadge('只读', Colors.deepOrange),
+                        const Spacer(),
+                        Switch(
+                          value: node.isEnabled,
+                          onChanged: (val) => _toggleNode(node.nodeId, val),
+                        ),
+                      ],
                     ),
-                    const SizedBox(width: 8),
-                    Text(
-                      node.name.isNotEmpty ? node.name : node.nodeId,
-                      style: const TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    _buildBadge(node.region.code.toUpperCase(), Colors.blue),
-                    const SizedBox(width: 4),
-                    _buildBadge(
-                      _connectionTypeLabel(node.connectionType),
-                      Colors.orange,
-                    ),
-                    const SizedBox(width: 4),
-                    if (node.certificateSerial != null)
-                      _buildBadge(
-                        node.certificateRevoked
-                            ? '已吊销'
-                            : (node.certificateExpiry != null &&
-                                      node.certificateExpiry!.isBefore(
-                                        DateTime.now(),
-                                      )
-                                  ? '已过期'
-                                  : (node.isTrusted ? '可信' : '待连接')),
-                        node.certificateRevoked
-                            ? Colors.red
-                            : (node.certificateExpiry != null &&
-                                      node.certificateExpiry!.isBefore(
-                                        DateTime.now(),
-                                      )
-                                  ? Colors.orange
-                                  : (node.isTrusted
-                                        ? Colors.green
-                                        : Colors.blue)),
-                      ),
-                    const SizedBox(width: 4),
+                    const SizedBox(height: 8),
+                    Text('节点 ID: ${node.nodeId}'),
+                    if (node.grpcAddress != null &&
+                        node.grpcAddress!.isNotEmpty)
+                      Text('地址: ${node.grpcAddress}'),
+                    Text('状态: ${node.status}'),
                     if (dataStatus != null)
-                      _buildBadge(
-                        node.connectionType == EdgeConnectionType.wesp
-                            ? (dataStatus.primaryOnline ? 'WESP在线' : 'WESP待同步')
-                            : (dataStatus.persistentChannelOnline
-                                  ? '通道在线'
-                                  : '通道离线'),
-                        node.connectionType == EdgeConnectionType.wesp
-                            ? (dataStatus.primaryOnline
-                                  ? Colors.green
-                                  : Colors.orange)
-                            : (dataStatus.persistentChannelOnline
-                                  ? Colors.green
-                                  : Colors.red),
+                      Text(
+                        '数据状态: ${dataStatus.primaryOnline ? (node.connectionType == EdgeConnectionType.wesp ? 'WESP 在线' : '主节点在线') : (node.connectionType == EdgeConnectionType.wesp ? '等待主动同步' : '主节点离线')} / '
+                        '${dataStatus.readOnly ? '只读' : '可写回源'}',
                       ),
-                    const SizedBox(width: 4),
-                    if (dataStatus != null && dataStatus.readOnly)
-                      _buildBadge('只读', Colors.deepOrange),
-                    const Spacer(),
-                    Switch(
-                      value: node.isEnabled,
-                      onChanged: (val) => _toggleNode(node.nodeId, val),
+                    if (dataStatus != null)
+                      Text(
+                        '在线率: 1小时 ${_formatListRate(dataStatus.availability?.lastHour)} / '
+                        '24小时 ${_formatListRate(dataStatus.availability?.last24Hours)} / '
+                        '7天 ${_formatListRate(dataStatus.availability?.last7Days)} / '
+                        '30天 ${_formatListRate(dataStatus.availability?.last30Days)}',
+                      ),
+                    Text('最后活跃: ${_formatDate(node.lastHeartbeat)}'),
+                    if (node.metrics.isNotEmpty)
+                      Text('指标: ${node.metrics.toString()}'),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        OutlinedButton.icon(
+                          onPressed: () => _showEditDialog(node),
+                          icon: const Icon(Icons.edit),
+                          label: const Text('编辑'),
+                        ),
+                        const SizedBox(width: 8),
+                        OutlinedButton.icon(
+                          onPressed: () => _deleteNode(node.nodeId),
+                          icon: const Icon(Icons.delete, color: Colors.red),
+                          label: const Text(
+                            '删除',
+                            style: TextStyle(color: Colors.red),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        FilledButton.icon(
+                          onPressed: () => _showDetailDialog(node),
+                          icon: const Icon(Icons.analytics),
+                          label: const Text('详情与同步'),
+                        ),
+                      ],
                     ),
                   ],
                 ),
-                const SizedBox(height: 8),
-                Text('节点 ID: ${node.nodeId}'),
-                if (node.grpcAddress != null && node.grpcAddress!.isNotEmpty)
-                  Text('地址: ${node.grpcAddress}'),
-                Text('状态: ${node.status}'),
-                if (dataStatus != null)
-                  Text(
-                    '数据状态: ${dataStatus.primaryOnline ? (node.connectionType == EdgeConnectionType.wesp ? 'WESP 在线' : '主节点在线') : (node.connectionType == EdgeConnectionType.wesp ? '等待主动同步' : '主节点离线')} / '
-                    '${dataStatus.readOnly ? '只读' : '可写回源'}',
-                  ),
-                if (dataStatus != null)
-                  Text(
-                    '在线率: 1小时 ${_formatListRate(dataStatus.availability?.lastHour)} / '
-                    '24小时 ${_formatListRate(dataStatus.availability?.last24Hours)} / '
-                    '7天 ${_formatListRate(dataStatus.availability?.last7Days)} / '
-                    '30天 ${_formatListRate(dataStatus.availability?.last30Days)}',
-                  ),
-                Text('最后活跃: ${_formatDate(node.lastHeartbeat)}'),
-                if (node.metrics.isNotEmpty)
-                  Text('指标: ${node.metrics.toString()}'),
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    OutlinedButton.icon(
-                      onPressed: () => _showEditDialog(node),
-                      icon: const Icon(Icons.edit),
-                      label: const Text('编辑'),
-                    ),
-                    const SizedBox(width: 8),
-                    OutlinedButton.icon(
-                      onPressed: () => _deleteNode(node.nodeId),
-                      icon: const Icon(Icons.delete, color: Colors.red),
-                      label: const Text(
-                        '删除',
-                        style: TextStyle(color: Colors.red),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    FilledButton.icon(
-                      onPressed: () => _showDetailDialog(node),
-                      icon: const Icon(Icons.analytics),
-                      label: const Text('详情与同步'),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
+              ),
+            );
+          },
         );
       },
     );

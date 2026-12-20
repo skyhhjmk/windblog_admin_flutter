@@ -677,102 +677,112 @@ class _MediaLibraryPageState extends State<MediaLibraryPage> {
     );
   }
 
+  static const String _pinScope = 'media';
+
   Widget _buildGridView() {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        var columnCount = 4;
-        if (constraints.maxWidth < 520) {
-          columnCount = 2;
-        } else if (constraints.maxWidth < 850) {
-          columnCount = 3;
-        } else if (constraints.maxWidth > 1400) {
-          columnCount = 5;
-        }
-
-        final tileWidth =
-            (constraints.maxWidth - (columnCount - 1) * _crossAxisSpacing) /
-            columnCount;
-        final rowExtent = tileWidth / _childAspectRatio + _mainAxisSpacing;
-        if (_gridColumnCount != columnCount || _gridRowExtent != rowExtent) {
-          _gridColumnCount = columnCount;
-          _gridRowExtent = rowExtent;
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (mounted) {
-              _syncPageFromScroll();
-            }
-          });
-        }
-
-        final mediaSlivers = <Widget>[];
-        for (final items in _mediaPages) {
-          if (items.isEmpty) {
-            continue;
+    return AdminPinScopeBuilder(
+      builder: (context) => LayoutBuilder(
+        builder: (context, constraints) {
+          var columnCount = 4;
+          if (constraints.maxWidth < 520) {
+            columnCount = 2;
+          } else if (constraints.maxWidth < 850) {
+            columnCount = 3;
+          } else if (constraints.maxWidth > 1400) {
+            columnCount = 5;
           }
-          if (mediaSlivers.isNotEmpty) {
+
+          final tileWidth =
+              (constraints.maxWidth - (columnCount - 1) * _crossAxisSpacing) /
+              columnCount;
+          final rowExtent = tileWidth / _childAspectRatio + _mainAxisSpacing;
+          if (_gridColumnCount != columnCount || _gridRowExtent != rowExtent) {
+            _gridColumnCount = columnCount;
+            _gridRowExtent = rowExtent;
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (mounted) {
+                _syncPageFromScroll();
+              }
+            });
+          }
+
+          final mediaSlivers = <Widget>[];
+          for (final pageItems in _mediaPages) {
+            if (pageItems.isEmpty) {
+              continue;
+            }
+            final items = AdminLocalPinStore.instance.sortWithPinned(
+              _pinScope,
+              pageItems,
+              (item) => item.id,
+            );
+            if (mediaSlivers.isNotEmpty) {
+              mediaSlivers.add(
+                const SliverToBoxAdapter(
+                  child: SizedBox(height: _mainAxisSpacing),
+                ),
+              );
+            }
             mediaSlivers.add(
-              const SliverToBoxAdapter(
-                child: SizedBox(height: _mainAxisSpacing),
+              SliverGrid(
+                delegate: SliverChildBuilderDelegate(
+                  (context, index) => _buildMediaCard(items[index]),
+                  childCount: items.length,
+                ),
+                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: columnCount,
+                  childAspectRatio: _childAspectRatio,
+                  crossAxisSpacing: _crossAxisSpacing,
+                  mainAxisSpacing: _mainAxisSpacing,
+                ),
               ),
             );
           }
-          mediaSlivers.add(
-            SliverGrid(
-              delegate: SliverChildBuilderDelegate(
-                (context, index) => _buildMediaCard(items[index]),
-                childCount: items.length,
-              ),
-              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: columnCount,
-                childAspectRatio: _childAspectRatio,
-                crossAxisSpacing: _crossAxisSpacing,
-                mainAxisSpacing: _mainAxisSpacing,
-              ),
-            ),
-          );
-        }
 
-        return CustomScrollView(
-          controller: _scrollController,
-          physics: const BouncingScrollPhysics(),
-          slivers: [
-            if (_visibleItemCount == 0)
-              SliverFillRemaining(
-                hasScrollBody: false,
-                child: Center(
-                  child: AdminStatusView.empty(
-                    title: t(context, 'no_media_found'),
+          return CustomScrollView(
+            controller: _scrollController,
+            physics: const BouncingScrollPhysics(),
+            slivers: [
+              if (_visibleItemCount == 0)
+                SliverFillRemaining(
+                  hasScrollBody: false,
+                  child: Center(
+                    child: AdminStatusView.empty(
+                      title: t(context, 'no_media_found'),
+                    ),
+                  ),
+                )
+              else
+                ...mediaSlivers,
+              if (loadingMore)
+                const SliverToBoxAdapter(
+                  child: Padding(
+                    padding: EdgeInsets.all(20),
+                    child: Center(child: CircularProgressIndicator()),
                   ),
                 ),
-              )
-            else
-              ...mediaSlivers,
-            if (loadingMore)
-              const SliverToBoxAdapter(
-                child: Padding(
-                  padding: EdgeInsets.all(20),
-                  child: Center(child: CircularProgressIndicator()),
-                ),
-              ),
-            if (loadMoreFailed)
-              SliverToBoxAdapter(
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Center(
-                    child: OutlinedButton.icon(
-                      onPressed: _loadNextPage,
-                      icon: const Icon(Icons.refresh),
-                      label: Text(t(context, 'retry')),
+              if (loadMoreFailed)
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Center(
+                      child: OutlinedButton.icon(
+                        onPressed: _loadNextPage,
+                        icon: const Icon(Icons.refresh),
+                        label: Text(t(context, 'retry')),
+                      ),
                     ),
                   ),
                 ),
-              ),
-          ],
-        );
-      },
+            ],
+          );
+        },
+      ),
     );
   }
 
   Widget _buildMediaCard(MediaItem item) {
+    final pinned = AdminLocalPinStore.instance.isPinned(_pinScope, item.id);
     return Card(
       clipBehavior: Clip.antiAlias,
       child: InkWell(
@@ -780,36 +790,66 @@ class _MediaLibraryPageState extends State<MediaLibraryPage> {
         child: Column(
           children: [
             Expanded(
-              child: Container(
-                width: double.infinity,
-                color: Theme.of(context).colorScheme.surfaceContainerHighest,
-                child: item.isImage
-                    ? _ProgressiveImage(
-                        previewUrl: item.previewUrl,
-                        thumbnailUrl: item.thumbnailUrl,
-                        fallbackUrl: item.url,
-                        width: double.infinity,
-                        height: double.infinity,
-                        fit: BoxFit.cover,
-                        api: widget.api,
-                      )
-                    : item.isVideo
-                    ? const Icon(
-                        Icons.video_library,
-                        size: 48,
-                        color: Colors.blue,
-                      )
-                    : item.isAudio
-                    ? const Icon(
-                        Icons.audiotrack,
-                        size: 48,
-                        color: Colors.orange,
-                      )
-                    : const Icon(
-                        Icons.insert_drive_file,
-                        size: 48,
-                        color: Colors.grey,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  Container(
+                    width: double.infinity,
+                    color: Theme.of(
+                      context,
+                    ).colorScheme.surfaceContainerHighest,
+                    child: item.isImage
+                        ? _ProgressiveImage(
+                            previewUrl: item.previewUrl,
+                            thumbnailUrl: item.thumbnailUrl,
+                            fallbackUrl: item.url,
+                            width: double.infinity,
+                            height: double.infinity,
+                            fit: BoxFit.cover,
+                            api: widget.api,
+                          )
+                        : item.isVideo
+                        ? const Icon(
+                            Icons.video_library,
+                            size: 48,
+                            color: Colors.blue,
+                          )
+                        : item.isAudio
+                        ? const Icon(
+                            Icons.audiotrack,
+                            size: 48,
+                            color: Colors.orange,
+                          )
+                        : const Icon(
+                            Icons.insert_drive_file,
+                            size: 48,
+                            color: Colors.grey,
+                          ),
+                  ),
+                  if (pinned)
+                    const Positioned(
+                      top: 6,
+                      left: 6,
+                      child: AdminPinnedBadge(),
+                    ),
+                  Positioned(
+                    top: 4,
+                    right: 4,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: Theme.of(
+                          context,
+                        ).colorScheme.surface.withValues(alpha: 0.85),
+                        shape: BoxShape.circle,
                       ),
+                      child: AdminPinButton(
+                        scope: _pinScope,
+                        itemId: item.id,
+                        iconSize: 16,
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
             Padding(

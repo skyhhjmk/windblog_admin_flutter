@@ -403,6 +403,8 @@ class AdminApiClient {
     required String prompt,
     String? systemPrompt,
     bool stream = true,
+    bool? enableDeepThinking,
+    String? reasoningEffort,
   }) async* {
     final requestBaseUrl = baseUrl;
     final uri = Uri.parse('$requestBaseUrl/api/admin/ai/test/$id');
@@ -415,17 +417,41 @@ class AdminApiClient {
           final headers = _headers(true);
           headers['Accept'] = 'text/event-stream';
           request.headers.addAll(headers);
-          request.body = jsonEncode({
+          final payload = <String, dynamic>{
             'prompt': prompt,
             'systemPrompt': systemPrompt,
             'stream': stream,
-          });
+          };
+          if (enableDeepThinking != null) {
+            payload['enableDeepThinking'] = enableDeepThinking;
+          }
+          if (reasoningEffort != null && reasoningEffort.trim().isNotEmpty) {
+            payload['reasoningEffort'] = reasoningEffort.trim();
+          }
+          request.body = jsonEncode(payload);
           return client.send(request);
         },
       );
       if (response.statusCode >= 400) {
-        final body = await response.stream.bytesToString();
-        throw Exception('测试失败: $body');
+        final body = (await response.stream.bytesToString()).trim();
+        String detail = body;
+        if (body.isNotEmpty) {
+          try {
+            final decoded = jsonDecode(body);
+            if (decoded is Map<String, dynamic>) {
+              final msg =
+                  decoded['message'] ?? decoded['error'] ?? decoded['detail'];
+              if (msg != null && msg.toString().trim().isNotEmpty) {
+                detail = msg.toString().trim();
+              }
+            }
+          } catch (_) {}
+        }
+        if (detail.isEmpty) {
+          final reason = response.reasonPhrase?.trim() ?? '';
+          detail = reason.isNotEmpty ? reason : '服务端未返回具体错误详情';
+        }
+        throw Exception('测试失败 (HTTP ${response.statusCode}): $detail');
       }
       await for (final line
           in response.stream
@@ -2552,9 +2578,14 @@ class AdminApiClient {
         request.headers.addAll(_headers(true, json: false));
         request.files.add(http.MultipartFile.fromBytes('id', utf8.encode(id)));
         final name = filename ?? '$id.css';
-        request.files.add(http.MultipartFile.fromBytes('file', bytes,
+        request.files.add(
+          http.MultipartFile.fromBytes(
+            'file',
+            bytes,
             filename: name,
-            contentType: _contentTypeForThemeFile(name)));
+            contentType: _contentTypeForThemeFile(name),
+          ),
+        );
         return http.Response.fromStream(await request.send());
       },
       authFailureAsSessionExpired: true,
@@ -2800,10 +2831,7 @@ class AdminApiClient {
     final res = await _post(
       '/api/admin/links/notify-site-update/preview',
       query: linkId == null ? null : {'linkId': linkId.toString()},
-      body: {
-        'subject': ?subject,
-        'adminNote': ?adminNote,
-      },
+      body: {'subject': ?subject, 'adminNote': ?adminNote},
     );
     return _map(jsonDecode(res.body));
   }
@@ -3889,6 +3917,192 @@ class AdminApiClient {
     } finally {
       client.close();
     }
+  }
+
+  // ==================== 广告管理 API ====================
+
+  Future<List<AdItem>> listAds({
+    String? keyword,
+    bool? enabled,
+    String? creativeType,
+  }) async {
+    final res = await _get(
+      '/api/admin/ads',
+      query: {
+        if (keyword != null && keyword.trim().isNotEmpty)
+          'keyword': keyword.trim(),
+        if (enabled != null) 'enabled': enabled.toString(),
+        if (creativeType != null && creativeType.trim().isNotEmpty)
+          'creativeType': creativeType.trim(),
+      },
+    );
+    final decoded = jsonDecode(res.body);
+    if (decoded is! List) return const [];
+    return decoded
+        .whereType<Map>()
+        .map(
+          (e) => AdItem.fromMap(_normalizeAdMap(Map<String, dynamic>.from(e))),
+        )
+        .toList();
+  }
+
+  Future<AdItem> createAd(Map<String, dynamic> payload) async {
+    final res = await _post('/api/admin/ads', body: payload);
+    return AdItem.fromMap(_normalizeAdMap(_map(jsonDecode(res.body))));
+  }
+
+  Future<AdItem> updateAd(int id, Map<String, dynamic> payload) async {
+    final res = await _put('/api/admin/ads/$id', body: payload);
+    return AdItem.fromMap(_normalizeAdMap(_map(jsonDecode(res.body))));
+  }
+
+  Future<void> deleteAd(int id) async {
+    await _delete('/api/admin/ads/$id');
+  }
+
+  Future<List<AdPlacement>> listAdPlacements() async {
+    final res = await _get('/api/admin/ads/placements');
+    final decoded = jsonDecode(res.body);
+    if (decoded is! List) return const [];
+    return decoded
+        .whereType<Map>()
+        .map(
+          (e) => AdPlacement.fromMap(
+            _normalizePlacementMap(Map<String, dynamic>.from(e)),
+          ),
+        )
+        .toList();
+  }
+
+  Future<AdPlacement> updateAdPlacement(
+    String slotKey,
+    Map<String, dynamic> payload,
+  ) async {
+    final res = await _put('/api/admin/ads/placements/$slotKey', body: payload);
+    return AdPlacement.fromMap(
+      _normalizePlacementMap(_map(jsonDecode(res.body))),
+    );
+  }
+
+  Future<({Uint8List bytes, String mimeType, String fileName})>
+  downloadExternalImage(String imageUrl) async {
+    final uri = Uri.parse(imageUrl.trim());
+    if (!uri.hasScheme || (uri.scheme != 'http' && uri.scheme != 'https')) {
+      throw Exception('仅支持 http/https 外链图片地址');
+    }
+    final client = createAdminHttpClient();
+    try {
+      final response = await client
+          .get(
+            uri,
+            headers: const {
+              'Accept': 'image/avif,image/webp,image/apng,image/*,*/*;q=0.8',
+              'User-Agent':
+                  'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) WindBlogAdmin/1.0',
+            },
+          )
+          .timeout(const Duration(seconds: 30));
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        throw Exception('下载外链图片失败 (HTTP ${response.statusCode})');
+      }
+      final bytes = Uint8List.fromList(response.bodyBytes);
+      if (bytes.isEmpty) {
+        throw Exception('下载的图片内容为空');
+      }
+      final rawCt = (response.headers['content-type'] ?? '')
+          .split(';')
+          .first
+          .trim()
+          .toLowerCase();
+      final mimeType = rawCt.startsWith('image/')
+          ? rawCt
+          : _inferImageMimeFromBytesOrPath(bytes, uri.path);
+      final ext = _extensionForImageMime(mimeType);
+      String baseName = uri.pathSegments.isNotEmpty
+          ? uri.pathSegments.last.trim()
+          : '';
+      baseName = baseName.replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_');
+      if (baseName.isEmpty || !baseName.contains('.')) {
+        baseName = 'ad_banner_${DateTime.now().millisecondsSinceEpoch}.$ext';
+      }
+      return (bytes: bytes, mimeType: mimeType, fileName: baseName);
+    } finally {
+      client.close();
+    }
+  }
+
+  String _inferImageMimeFromBytesOrPath(Uint8List bytes, String path) {
+    if (bytes.length >= 4) {
+      if (bytes[0] == 0x89 &&
+          bytes[1] == 0x50 &&
+          bytes[2] == 0x4E &&
+          bytes[3] == 0x47) {
+        return 'image/png';
+      }
+      if (bytes[0] == 0xFF && bytes[1] == 0xD8 && bytes[2] == 0xFF) {
+        return 'image/jpeg';
+      }
+      if (bytes[0] == 0x47 && bytes[1] == 0x49 && bytes[2] == 0x46) {
+        return 'image/gif';
+      }
+      if (bytes.length >= 12 &&
+          bytes[0] == 0x52 &&
+          bytes[1] == 0x49 &&
+          bytes[2] == 0x46 &&
+          bytes[3] == 0x46 &&
+          bytes[8] == 0x57 &&
+          bytes[9] == 0x45 &&
+          bytes[10] == 0x42 &&
+          bytes[11] == 0x50) {
+        return 'image/webp';
+      }
+    }
+    final lower = path.toLowerCase();
+    if (lower.endsWith('.png')) return 'image/png';
+    if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) return 'image/jpeg';
+    if (lower.endsWith('.webp')) return 'image/webp';
+    if (lower.endsWith('.gif')) return 'image/gif';
+    if (lower.endsWith('.svg')) return 'image/svg+xml';
+    if (lower.endsWith('.avif')) return 'image/avif';
+    return 'image/png';
+  }
+
+  String _extensionForImageMime(String mime) {
+    return switch (mime) {
+      'image/jpeg' || 'image/jpg' => 'jpg',
+      'image/webp' => 'webp',
+      'image/gif' => 'gif',
+      'image/svg+xml' => 'svg',
+      'image/avif' => 'avif',
+      _ => 'png',
+    };
+  }
+
+  Map<String, dynamic> _normalizeAdMap(Map<String, dynamic> raw) {
+    final normalized = Map<String, dynamic>.from(raw);
+    final img = normalized['imageUrl']?.toString();
+    if (img != null && img.isNotEmpty) {
+      normalized['imageUrl'] = normalizeUrl(img);
+    }
+    return normalized;
+  }
+
+  Map<String, dynamic> _normalizePlacementMap(Map<String, dynamic> raw) {
+    final normalized = Map<String, dynamic>.from(raw);
+    if (normalized['items'] is List) {
+      normalized['items'] = (normalized['items'] as List).map((item) {
+        if (item is Map) {
+          final m = Map<String, dynamic>.from(item);
+          final img = m['adImageUrl']?.toString();
+          if (img != null && img.isNotEmpty) {
+            m['adImageUrl'] = normalizeUrl(img);
+          }
+          return m;
+        }
+        return item;
+      }).toList();
+    }
+    return normalized;
   }
 }
 

@@ -27,8 +27,11 @@ class _AiProvidersPageState extends State<AiProvidersPage>
   final _testPromptCtrl = TextEditingController();
   String _testReasoning = '';
   String _testOutput = '';
+  String _testError = '';
   bool _testing = false;
   bool _testStream = true;
+  bool _testEnableDeepThinking = false;
+  String _testReasoningEffort = '';
 
   // 用量统计相关
   AiUsageSummary? _usageSummary;
@@ -892,6 +895,7 @@ class _AiProvidersPageState extends State<AiProvidersPage>
       _testing = true;
       _testReasoning = '';
       _testOutput = '';
+      _testError = '';
     });
 
     try {
@@ -900,6 +904,11 @@ class _AiProvidersPageState extends State<AiProvidersPage>
         prompt: _testPromptCtrl.text.trim(),
         systemPrompt: _systemPromptCtrl.text.trim(),
         stream: _testStream,
+        enableDeepThinking: _testEnableDeepThinking,
+        reasoningEffort:
+            _testEnableDeepThinking && _testReasoningEffort.isNotEmpty
+            ? _testReasoningEffort
+            : null,
       );
 
       await for (final line in stream) {
@@ -912,6 +921,13 @@ class _AiProvidersPageState extends State<AiProvidersPage>
           setState(() {
             if (type == 'reasoning') {
               _testReasoning += content;
+            } else if (type == 'error') {
+              if (_testError.isNotEmpty) {
+                _testError += '\n';
+              }
+              _testError += content.isEmpty
+                  ? t(context, 'ai_test_error')
+                  : content;
             } else {
               _testOutput += content;
             }
@@ -919,16 +935,26 @@ class _AiProvidersPageState extends State<AiProvidersPage>
         } catch (e) {
           if (mounted) {
             setState(() {
-              _testOutput +=
-                  '\n[${t(context, 'ai_data_parse_failed')}]: $e\n${t(context, 'ai_raw_data')}: $line';
+              if (_testError.isNotEmpty) {
+                _testError += '\n';
+              }
+              _testError +=
+                  '[${t(context, 'ai_data_parse_failed')}]: $e\n${t(context, 'ai_raw_data')}: $line';
             });
           }
         }
       }
     } catch (e) {
       if (mounted) {
+        final message = e.toString().replaceFirst(
+          RegExp(r'^Exception:\s*'),
+          '',
+        );
         setState(() {
-          _testOutput += '\n\n[${t(context, 'ai_test_error')}]: $e';
+          if (_testError.isNotEmpty) {
+            _testError += '\n';
+          }
+          _testError += message.isEmpty ? '$e' : message;
         });
       }
     } finally {
@@ -975,39 +1001,67 @@ class _AiProvidersPageState extends State<AiProvidersPage>
         if (list.isEmpty)
           Center(child: Text(t(context, 'no_data')))
         else
-          ListView.builder(
-            physics: const BouncingScrollPhysics(),
-            padding: const EdgeInsets.all(16),
-            itemCount: list.length,
-            itemBuilder: (context, index) {
-              final config = list[index];
-              return Card(
-                elevation: 2,
-                margin: const EdgeInsets.only(bottom: 16),
-                child: ListTile(
-                  title: Text(
-                    '${config.name} (ID: ${config.id})',
-                    style: const TextStyle(fontWeight: FontWeight.bold),
-                  ),
-                  subtitle: Text(
-                    '${t(context, 'status')}: ${config.enabled ? t(context, 'enabled') : t(context, 'disabled')}\n'
-                    '${type == 'PROVIDER' ? '${t(context, 'ai_provider_type')}: ${config.provider}\n${t(context, 'api_base_url')}: ${config.endpoint ?? t(context, 'no_parent')}\n${t(context, 'ai_model_name')}: ${config.model}\n每分钟请求上限: ${config.rateLimitPerMinute ?? 0} · 最大并发: ${config.concurrencyLimit ?? '不限'}' : '${t(context, 'ai_json_config')}: ${config.config}\n每分钟请求上限: ${config.rateLimitPerMinute ?? 0} · 最大并发: ${config.concurrencyLimit ?? '不限'}'}',
-                  ),
-                  isThreeLine: true,
-                  trailing: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      IconButton(
-                        icon: const Icon(Icons.edit, color: Colors.blue),
-                        onPressed: () => _showConfigDialog(config, type),
+          AdminPinScopeBuilder(
+            builder: (context) {
+              final pinScope = 'ai_configs_$type';
+              final displayList = AdminLocalPinStore.instance.sortWithPinned(
+                pinScope,
+                list,
+                (c) => c.id,
+              );
+              return ListView.builder(
+                physics: const BouncingScrollPhysics(),
+                padding: const EdgeInsets.all(16),
+                itemCount: displayList.length,
+                itemBuilder: (context, index) {
+                  final config = displayList[index];
+                  final pinned = AdminLocalPinStore.instance.isPinned(
+                    pinScope,
+                    config.id,
+                  );
+                  return Card(
+                    elevation: 2,
+                    margin: const EdgeInsets.only(bottom: 16),
+                    child: ListTile(
+                      title: Row(
+                        children: [
+                          if (pinned) ...[
+                            const AdminPinnedBadge(),
+                            const SizedBox(width: 6),
+                          ],
+                          Expanded(
+                            child: Text(
+                              '${config.name} (ID: ${config.id})',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.bold,
+                              ),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
                       ),
-                      IconButton(
-                        icon: const Icon(Icons.delete, color: Colors.red),
-                        onPressed: () => _deleteConfig(config.id),
+                      subtitle: Text(
+                        '${t(context, 'status')}: ${config.enabled ? t(context, 'enabled') : t(context, 'disabled')}\n'
+                        '${type == 'PROVIDER' ? '${t(context, 'ai_provider_type')}: ${config.provider}\n${t(context, 'api_base_url')}: ${config.endpoint ?? t(context, 'no_parent')}\n${t(context, 'ai_model_name')}: ${config.model}\n每分钟请求上限: ${config.rateLimitPerMinute ?? 0} · 最大并发: ${config.concurrencyLimit ?? '不限'}' : '${t(context, 'ai_json_config')}: ${config.config}\n每分钟请求上限: ${config.rateLimitPerMinute ?? 0} · 最大并发: ${config.concurrencyLimit ?? '不限'}'}',
                       ),
-                    ],
-                  ),
-                ),
+                      isThreeLine: true,
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          AdminPinButton(scope: pinScope, itemId: config.id),
+                          IconButton(
+                            icon: const Icon(Icons.edit, color: Colors.blue),
+                            onPressed: () => _showConfigDialog(config, type),
+                          ),
+                          IconButton(
+                            icon: const Icon(Icons.delete, color: Colors.red),
+                            onPressed: () => _deleteConfig(config.id),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                },
               );
             },
           ),
@@ -1025,7 +1079,8 @@ class _AiProvidersPageState extends State<AiProvidersPage>
   }
 
   Widget _buildTestTab() {
-    return Padding(
+    return SingleChildScrollView(
+      physics: const BouncingScrollPhysics(),
       padding: const EdgeInsets.all(16.0),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1077,11 +1132,57 @@ class _AiProvidersPageState extends State<AiProvidersPage>
           ),
           const SizedBox(height: 12),
           SwitchListTile(
+            dense: true,
+            contentPadding: EdgeInsets.zero,
             title: Text(t(context, 'ai_streaming')),
             subtitle: Text(t(context, 'ai_streaming_hint')),
             value: _testStream,
             onChanged: (val) => setState(() => _testStream = val),
           ),
+          SwitchListTile(
+            dense: true,
+            contentPadding: EdgeInsets.zero,
+            title: Text(t(context, 'ai_deep_thinking')),
+            subtitle: Text(t(context, 'ai_deep_thinking_hint')),
+            value: _testEnableDeepThinking,
+            onChanged: (val) => setState(() => _testEnableDeepThinking = val),
+          ),
+          if (_testEnableDeepThinking) ...[
+            const SizedBox(height: 8),
+            DropdownButtonFormField<String>(
+              initialValue: _testReasoningEffort,
+              decoration: InputDecoration(
+                labelText: t(context, 'ai_reasoning_effort'),
+                helperText: t(context, 'ai_reasoning_effort_hint'),
+                border: const OutlineInputBorder(),
+              ),
+              items: [
+                DropdownMenuItem(
+                  value: '',
+                  child: Text(t(context, 'ai_reasoning_effort_default')),
+                ),
+                DropdownMenuItem(
+                  value: 'minimal',
+                  child: Text(t(context, 'ai_reasoning_effort_minimal')),
+                ),
+                DropdownMenuItem(
+                  value: 'low',
+                  child: Text(t(context, 'ai_reasoning_effort_low')),
+                ),
+                DropdownMenuItem(
+                  value: 'medium',
+                  child: Text(t(context, 'ai_reasoning_effort_medium')),
+                ),
+                DropdownMenuItem(
+                  value: 'high',
+                  child: Text(t(context, 'ai_reasoning_effort_high')),
+                ),
+              ],
+              onChanged: (val) {
+                setState(() => _testReasoningEffort = val ?? '');
+              },
+            ),
+          ],
           const SizedBox(height: 12),
           Align(
             alignment: Alignment.centerRight,
@@ -1110,66 +1211,92 @@ class _AiProvidersPageState extends State<AiProvidersPage>
             style: const TextStyle(fontWeight: FontWeight.bold),
           ),
           const SizedBox(height: 8),
-          Expanded(
-            child: Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                border: Border.all(
-                  color: Theme.of(context).colorScheme.outlineVariant,
-                ),
-                borderRadius: BorderRadius.circular(8),
-                color: Theme.of(context).brightness == Brightness.dark
-                    ? Theme.of(context).colorScheme.surfaceContainerHighest
-                          .withValues(alpha: 0.45)
-                    : Colors.grey.shade50,
+          Container(
+            constraints: const BoxConstraints(minHeight: 180),
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              border: Border.all(
+                color: Theme.of(context).colorScheme.outlineVariant,
               ),
-              child: SingleChildScrollView(
-                physics: const BouncingScrollPhysics(),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    if (_testReasoning.isNotEmpty) ...[
-                      Text(
-                        t(context, 'ai_deep_thinking'),
-                        style: TextStyle(
-                          fontWeight: FontWeight.bold,
-                          color: Colors.indigo.shade400,
-                        ),
-                      ),
-                      Container(
-                        padding: const EdgeInsets.all(8),
-                        margin: const EdgeInsets.only(top: 4, bottom: 12),
-                        decoration: BoxDecoration(
-                          color: Theme.of(context).brightness == Brightness.dark
-                              ? Colors.indigo.shade900.withValues(alpha: 0.45)
-                              : Colors.indigo.shade50,
-                          border: Border(
-                            left: BorderSide(
-                              color:
-                                  Theme.of(context).brightness ==
-                                      Brightness.dark
-                                  ? Colors.indigo.shade700
-                                  : Colors.indigo.shade200,
-                              width: 4,
-                            ),
-                          ),
-                        ),
-                        child: SelectableText(
-                          _testReasoning,
-                          style: TextStyle(
-                            color: Theme.of(context).colorScheme.onSurface,
-                          ),
-                        ),
-                      ),
-                    ],
-                    SelectableText(
-                      _testOutput.isEmpty && !_testing
-                          ? t(context, 'ai_waiting_result')
-                          : _testOutput,
+              borderRadius: BorderRadius.circular(8),
+              color: Theme.of(context).brightness == Brightness.dark
+                  ? Theme.of(context).colorScheme.surfaceContainerHighest
+                        .withValues(alpha: 0.45)
+                  : Colors.grey.shade50,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (_testReasoning.isNotEmpty) ...[
+                  Text(
+                    t(context, 'ai_deep_thinking'),
+                    style: TextStyle(
+                      fontWeight: FontWeight.bold,
+                      color: Colors.indigo.shade400,
                     ),
-                  ],
-                ),
-              ),
+                  ),
+                  Container(
+                    padding: const EdgeInsets.all(8),
+                    margin: const EdgeInsets.only(top: 4, bottom: 12),
+                    decoration: BoxDecoration(
+                      color: Theme.of(context).brightness == Brightness.dark
+                          ? Colors.indigo.shade900.withValues(alpha: 0.45)
+                          : Colors.indigo.shade50,
+                      border: Border(
+                        left: BorderSide(
+                          color: Theme.of(context).brightness == Brightness.dark
+                              ? Colors.indigo.shade700
+                              : Colors.indigo.shade200,
+                          width: 4,
+                        ),
+                      ),
+                    ),
+                    child: SelectableText(
+                      _testReasoning,
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.onSurface,
+                      ),
+                    ),
+                  ),
+                ],
+                if (_testError.isNotEmpty) ...[
+                  Text(
+                    t(context, 'ai_test_error'),
+                    style: TextStyle(
+                      fontWeight: FontWeight.bold,
+                      color: Theme.of(context).colorScheme.error,
+                    ),
+                  ),
+                  Container(
+                    padding: const EdgeInsets.all(8),
+                    margin: const EdgeInsets.only(top: 4, bottom: 12),
+                    decoration: BoxDecoration(
+                      color: Theme.of(
+                        context,
+                      ).colorScheme.errorContainer.withValues(alpha: 0.45),
+                      border: Border(
+                        left: BorderSide(
+                          color: Theme.of(context).colorScheme.error,
+                          width: 4,
+                        ),
+                      ),
+                    ),
+                    child: SelectableText(
+                      _testError,
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.onErrorContainer,
+                      ),
+                    ),
+                  ),
+                ],
+                if (_testOutput.isNotEmpty ||
+                    (_testError.isEmpty && _testReasoning.isEmpty))
+                  SelectableText(
+                    _testOutput.isEmpty && !_testing
+                        ? t(context, 'ai_waiting_result')
+                        : _testOutput,
+                  ),
+              ],
             ),
           ),
         ],

@@ -1615,23 +1615,31 @@ class _PostEditorPageState extends State<PostEditorPage>
 
   Widget _buildConflictBanner() {
     final conflict = _conflictingServerDetail!;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final bannerBg = isDark
+        ? const Color(0xFF78350F).withValues(alpha: 0.35)
+        : Colors.amber.shade100;
+    final bannerBorder = isDark
+        ? const Color(0xFFF59E0B).withValues(alpha: 0.55)
+        : Colors.amber.shade400;
+    final bannerFg = isDark ? const Color(0xFFFDE68A) : Colors.amber.shade900;
+    final buttonBg = isDark ? const Color(0xFF92400E) : Colors.amber.shade200;
+    final buttonFg = isDark ? const Color(0xFFFEF3C7) : Colors.amber.shade900;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
       decoration: BoxDecoration(
-        color: Colors.amber.shade100,
-        border: Border(
-          bottom: BorderSide(color: Colors.amber.shade400, width: 1),
-        ),
+        color: bannerBg,
+        border: Border(bottom: BorderSide(color: bannerBorder, width: 1)),
       ),
       child: Row(
         children: [
-          Icon(Icons.warning_amber_rounded, color: Colors.amber.shade900),
+          Icon(Icons.warning_amber_rounded, color: bannerFg),
           const SizedBox(width: 10),
           Expanded(
             child: Text(
               '检测到服务端文章已经被更新 (v${conflict.version})，本地有未保存的修改。',
               style: TextStyle(
-                color: Colors.amber.shade900,
+                color: bannerFg,
                 fontWeight: FontWeight.bold,
                 fontSize: 13,
               ),
@@ -1639,8 +1647,8 @@ class _PostEditorPageState extends State<PostEditorPage>
           ),
           FilledButton.tonal(
             style: FilledButton.styleFrom(
-              backgroundColor: Colors.amber.shade200,
-              foregroundColor: Colors.amber.shade900,
+              backgroundColor: buttonBg,
+              foregroundColor: buttonFg,
             ),
             onPressed: () => _showConflictResolutionDialog(conflict),
             child: const Text('处理冲突'),
@@ -2130,11 +2138,13 @@ class _PostEditorPageState extends State<PostEditorPage>
                                       crossAxisAlignment:
                                           CrossAxisAlignment.start,
                                       children: [
-                                        const Text(
+                                        Text(
                                           '合并后内容 (可在此编辑)',
                                           style: TextStyle(
                                             fontWeight: FontWeight.bold,
-                                            color: Colors.blue,
+                                            color: Theme.of(
+                                              dialogContext,
+                                            ).colorScheme.primary,
                                           ),
                                         ),
                                         const SizedBox(height: 4),
@@ -2218,7 +2228,10 @@ class _PostEditorPageState extends State<PostEditorPage>
               child: const Text('取消'),
             ),
             FilledButton(
-              style: FilledButton.styleFrom(backgroundColor: Colors.red),
+              style: FilledButton.styleFrom(
+                backgroundColor: Theme.of(confirmContext).colorScheme.error,
+                foregroundColor: Theme.of(confirmContext).colorScheme.onError,
+              ),
               onPressed: () => Navigator.of(confirmContext).pop(true),
               child: const Text('确认覆盖'),
             ),
@@ -2679,20 +2692,43 @@ class _PostEditorPageState extends State<PostEditorPage>
             if (_isDirty)
               Padding(
                 padding: const EdgeInsets.only(right: 8),
-                child: isPhone
-                    ? Icon(
-                        Icons.circle,
-                        size: 10,
-                        color: Colors.orange.shade600,
-                      )
-                    : Chip(
-                        label: Text(
-                          t(context, 'unsaved'),
-                          style: const TextStyle(fontSize: 12),
-                        ),
-                        backgroundColor: Colors.orange.shade100,
-                        labelStyle: TextStyle(color: Colors.orange.shade800),
-                      ),
+                child: Builder(
+                  builder: (context) {
+                    final isDark =
+                        Theme.of(context).brightness == Brightness.dark;
+                    return isPhone
+                        ? Icon(
+                            Icons.circle,
+                            size: 10,
+                            color: isDark
+                                ? const Color(0xFFFBBF24)
+                                : Colors.orange.shade600,
+                          )
+                        : Chip(
+                            label: Text(
+                              t(context, 'unsaved'),
+                              style: const TextStyle(fontSize: 12),
+                            ),
+                            backgroundColor: isDark
+                                ? const Color(
+                                    0xFF78350F,
+                                  ).withValues(alpha: 0.45)
+                                : Colors.orange.shade100,
+                            side: BorderSide(
+                              color: isDark
+                                  ? const Color(
+                                      0xFFF59E0B,
+                                    ).withValues(alpha: 0.5)
+                                  : Colors.orange.shade300,
+                            ),
+                            labelStyle: TextStyle(
+                              color: isDark
+                                  ? const Color(0xFFFDE68A)
+                                  : Colors.orange.shade900,
+                            ),
+                          );
+                  },
+                ),
               ),
             if (isPhone)
               IconButton(
@@ -2788,7 +2824,11 @@ class _PostEditorPageState extends State<PostEditorPage>
         Container(
           width: 320,
           decoration: BoxDecoration(
-            border: Border(left: BorderSide(color: Colors.grey.shade300)),
+            border: Border(
+              left: BorderSide(
+                color: Theme.of(context).colorScheme.outlineVariant,
+              ),
+            ),
           ),
           child: _buildSidebar(),
         ),
@@ -3099,7 +3139,9 @@ class _PostEditorPageState extends State<PostEditorPage>
             padding: const EdgeInsets.symmetric(vertical: 16),
             child: Text(
               t(context, 'system_info_after_save'),
-              style: TextStyle(color: Colors.grey.shade500),
+              style: TextStyle(
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
             ),
           ),
         ),
@@ -3163,7 +3205,9 @@ class _PostEditorPageState extends State<PostEditorPage>
             padding: const EdgeInsets.symmetric(vertical: 16),
             child: Text(
               t(context, 'history_after_save'),
-              style: TextStyle(color: Colors.grey.shade500),
+              style: TextStyle(
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
             ),
           ),
         ),
@@ -3192,7 +3236,9 @@ class _PostEditorPageState extends State<PostEditorPage>
             padding: const EdgeInsets.symmetric(vertical: 16),
             child: Text(
               t(context, 'no_history'),
-              style: TextStyle(color: Colors.grey.shade500),
+              style: TextStyle(
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
             ),
           ),
         ),
@@ -3214,15 +3260,23 @@ class _PostEditorPageState extends State<PostEditorPage>
                 revision.revisionNumber ==
                 _currentDetail!.currentRevisionNumber;
             final isPublished = revision.isPublishedRevision;
+            final isDark = Theme.of(context).brightness == Brightness.dark;
+            final colorScheme = Theme.of(context).colorScheme;
             return Container(
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
-                color: isCurrent ? Colors.green.shade50 : Colors.transparent,
+                color: isCurrent
+                    ? (isDark
+                          ? const Color(0xFF14532D).withValues(alpha: 0.28)
+                          : Colors.green.shade50)
+                    : Colors.transparent,
                 borderRadius: BorderRadius.circular(8),
                 border: Border.all(
                   color: isCurrent
-                      ? Colors.green.shade200
-                      : Colors.grey.shade200,
+                      ? (isDark
+                            ? const Color(0xFF22C55E).withValues(alpha: 0.5)
+                            : Colors.green.shade200)
+                      : colorScheme.outlineVariant,
                 ),
               ),
               child: Column(
@@ -3249,8 +3303,19 @@ class _PostEditorPageState extends State<PostEditorPage>
                             t(context, 'current_draft'),
                             style: const TextStyle(fontSize: 10),
                           ),
-                          backgroundColor: Colors.green.shade100,
-                          labelStyle: TextStyle(color: Colors.green.shade800),
+                          backgroundColor: isDark
+                              ? const Color(0xFF14532D).withValues(alpha: 0.6)
+                              : Colors.green.shade100,
+                          side: BorderSide(
+                            color: isDark
+                                ? const Color(0xFF22C55E).withValues(alpha: 0.5)
+                                : Colors.green.shade300,
+                          ),
+                          labelStyle: TextStyle(
+                            color: isDark
+                                ? const Color(0xFF86EFAC)
+                                : Colors.green.shade900,
+                          ),
                           padding: const EdgeInsets.symmetric(
                             horizontal: 4,
                             vertical: 0,
@@ -3264,8 +3329,19 @@ class _PostEditorPageState extends State<PostEditorPage>
                             t(context, 'published_revision_badge'),
                             style: const TextStyle(fontSize: 10),
                           ),
-                          backgroundColor: Colors.blue.shade100,
-                          labelStyle: TextStyle(color: Colors.blue.shade800),
+                          backgroundColor: isDark
+                              ? const Color(0xFF1E3A8A).withValues(alpha: 0.6)
+                              : Colors.blue.shade100,
+                          side: BorderSide(
+                            color: isDark
+                                ? const Color(0xFF60A5FA).withValues(alpha: 0.5)
+                                : Colors.blue.shade300,
+                          ),
+                          labelStyle: TextStyle(
+                            color: isDark
+                                ? const Color(0xFF93C5FD)
+                                : Colors.blue.shade900,
+                          ),
                           padding: const EdgeInsets.symmetric(
                             horizontal: 4,
                             vertical: 0,
@@ -3286,7 +3362,10 @@ class _PostEditorPageState extends State<PostEditorPage>
                   const SizedBox(height: 4),
                   Text(
                     '${revision.createdByName} · ${_formatDate(revision.createdAt)}',
-                    style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: colorScheme.onSurfaceVariant,
+                    ),
                   ),
                   const SizedBox(height: 8),
                   Wrap(
@@ -3441,7 +3520,10 @@ class _PostEditorPageState extends State<PostEditorPage>
           const SizedBox(height: 12),
           Text(
             '内容声明',
-            style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+            style: TextStyle(
+              fontSize: 12,
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
           ),
           const SizedBox(height: 8),
           _buildContentDeclarationDropdown(
@@ -3748,7 +3830,9 @@ class _PostEditorPageState extends State<PostEditorPage>
               margin: const EdgeInsets.only(top: 8),
               padding: const EdgeInsets.all(10),
               decoration: BoxDecoration(
-                border: Border.all(color: Colors.grey.shade300),
+                border: Border.all(
+                  color: Theme.of(context).colorScheme.outlineVariant,
+                ),
                 borderRadius: BorderRadius.circular(8),
               ),
               child: Column(
@@ -3774,10 +3858,10 @@ class _PostEditorPageState extends State<PostEditorPage>
                         ),
                       ),
                       IconButton(
-                        icon: const Icon(
+                        icon: Icon(
                           Icons.delete_outline,
                           size: 18,
-                          color: Colors.red,
+                          color: Theme.of(context).colorScheme.error,
                         ),
                         onPressed: () {
                           setState(() {
@@ -3848,6 +3932,8 @@ class _PostEditorPageState extends State<PostEditorPage>
   }
 
   Widget _buildRepostPolicyCard() {
+    final colorScheme = Theme.of(context).colorScheme;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final options = _policyOptions();
     final selectedPolicy = options.firstWhere(
       (policy) => policy.code == repostPolicyCode,
@@ -3866,7 +3952,10 @@ class _PostEditorPageState extends State<PostEditorPage>
               padding: const EdgeInsets.only(bottom: 8),
               child: Text(
                 t(context, 'repost_policy_loading'),
-                style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+                style: TextStyle(
+                  fontSize: 12,
+                  color: colorScheme.onSurfaceVariant,
+                ),
               ),
             ),
           KeyedSubtree(
@@ -3897,13 +3986,13 @@ class _PostEditorPageState extends State<PostEditorPage>
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
               color: selectedPolicy.requiresApplication
-                  ? Colors.orange.withValues(alpha: 0.08)
-                  : Colors.green.withValues(alpha: 0.08),
+                  ? Colors.orange.withValues(alpha: isDark ? 0.14 : 0.08)
+                  : Colors.green.withValues(alpha: isDark ? 0.14 : 0.08),
               borderRadius: BorderRadius.circular(8),
               border: Border.all(
                 color: selectedPolicy.requiresApplication
-                    ? Colors.orange.withValues(alpha: 0.3)
-                    : Colors.green.withValues(alpha: 0.3),
+                    ? Colors.orange.withValues(alpha: isDark ? 0.42 : 0.3)
+                    : Colors.green.withValues(alpha: isDark ? 0.42 : 0.3),
               ),
             ),
             child: Column(
@@ -3913,12 +4002,18 @@ class _PostEditorPageState extends State<PostEditorPage>
                   selectedPolicy.requiresApplication
                       ? t(context, 'repost_policy_requires_application')
                       : t(context, 'repost_policy_no_application'),
-                  style: const TextStyle(fontWeight: FontWeight.bold),
+                  style: TextStyle(
+                    fontWeight: FontWeight.bold,
+                    color: colorScheme.onSurface,
+                  ),
                 ),
                 const SizedBox(height: 6),
                 Text(
                   _policySummary(selectedPolicy),
-                  style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: colorScheme.onSurfaceVariant,
+                  ),
                 ),
                 if (conditions.isNotEmpty) ...[
                   const SizedBox(height: 8),
@@ -3929,7 +4024,7 @@ class _PostEditorPageState extends State<PostEditorPage>
                         '• $condition',
                         style: TextStyle(
                           fontSize: 12,
-                          color: Colors.grey.shade700,
+                          color: colorScheme.onSurfaceVariant,
                         ),
                       ),
                     ),
@@ -3942,7 +4037,7 @@ class _PostEditorPageState extends State<PostEditorPage>
                     '${t(context, 'repost_policy_link')}: ${selectedPolicy.licenseUrl}',
                     style: TextStyle(
                       fontSize: 11,
-                      color: Colors.blueGrey.shade600,
+                      color: colorScheme.onSurfaceVariant,
                     ),
                   ),
                 ],
@@ -3988,7 +4083,10 @@ class _PostEditorPageState extends State<PostEditorPage>
           const SizedBox(height: 4),
           Text(
             helpText,
-            style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
+            style: TextStyle(
+              fontSize: 11,
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
           ),
         ],
       ],
@@ -4001,17 +4099,18 @@ class _PostEditorPageState extends State<PostEditorPage>
     required List<DropdownMenuItem<T>> items,
     required ValueChanged<T?> onChanged,
   }) {
+    final colorScheme = Theme.of(context).colorScheme;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
           label,
-          style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+          style: TextStyle(fontSize: 12, color: colorScheme.onSurfaceVariant),
         ),
         const SizedBox(height: 6),
         Container(
           decoration: BoxDecoration(
-            border: Border.all(color: Colors.grey.shade300),
+            border: Border.all(color: colorScheme.outlineVariant),
             borderRadius: BorderRadius.circular(8),
           ),
           child: DropdownButtonHideUnderline(
@@ -4029,11 +4128,22 @@ class _PostEditorPageState extends State<PostEditorPage>
   }
 
   Widget _buildAiSummaryCard() {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final colorScheme = Theme.of(context).colorScheme;
+    final statusBg = isDark
+        ? const Color(0xFF14532D).withValues(alpha: 0.35)
+        : Colors.green.shade50;
+    final statusBorder = isDark
+        ? const Color(0xFF22C55E).withValues(alpha: 0.45)
+        : Colors.green.shade200;
+    final statusFg = isDark ? const Color(0xFF86EFAC) : Colors.green.shade800;
     return SectionCard(
       icon: Icons.auto_awesome,
       title: t(context, 'ai_summary'),
-      headerColor: Colors.orange.shade700,
-      headerBgColor: Colors.orange.shade50,
+      headerColor: isDark ? const Color(0xFFFBBF24) : const Color(0xFFC2410C),
+      headerBgColor: isDark
+          ? const Color(0xFF78350F).withValues(alpha: 0.32)
+          : Colors.orange.shade50,
       trailing: Switch(
         value: aiSummaryStatus != 2,
         onChanged: (v) {
@@ -4050,17 +4160,13 @@ class _PostEditorPageState extends State<PostEditorPage>
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
               decoration: BoxDecoration(
-                color: Colors.green.shade50,
+                color: statusBg,
                 borderRadius: BorderRadius.circular(6),
-                border: Border.all(color: Colors.green.shade200),
+                border: Border.all(color: statusBorder),
               ),
               child: Row(
                 children: [
-                  Icon(
-                    Icons.check_circle,
-                    size: 16,
-                    color: Colors.green.shade700,
-                  ),
+                  Icon(Icons.check_circle, size: 16, color: statusFg),
                   const SizedBox(width: 6),
                   Text(
                     aiSummaryStatus == 1
@@ -4068,7 +4174,7 @@ class _PostEditorPageState extends State<PostEditorPage>
                         : t(context, 'ai_auto'),
                     style: TextStyle(
                       fontSize: 12,
-                      color: Colors.green.shade700,
+                      color: statusFg,
                       fontWeight: FontWeight.w500,
                     ),
                   ),
@@ -4080,7 +4186,10 @@ class _PostEditorPageState extends State<PostEditorPage>
               children: [
                 Text(
                   t(context, 'persistent_summary'),
-                  style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: colorScheme.onSurfaceVariant,
+                  ),
                 ),
                 const Spacer(),
                 Switch(
@@ -4097,13 +4206,16 @@ class _PostEditorPageState extends State<PostEditorPage>
             const SizedBox(height: 12),
             Text(
               t(context, 'ai_summary_content'),
-              style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+              style: TextStyle(
+                fontSize: 12,
+                color: colorScheme.onSurfaceVariant,
+              ),
             ),
             const SizedBox(height: 8),
             Container(
               constraints: const BoxConstraints(maxHeight: 150),
               decoration: BoxDecoration(
-                border: Border.all(color: Colors.grey.shade300),
+                border: Border.all(color: colorScheme.outlineVariant),
                 borderRadius: BorderRadius.circular(8),
               ),
               child: TextField(
@@ -4113,7 +4225,10 @@ class _PostEditorPageState extends State<PostEditorPage>
                 maxLines: null,
                 minLines: 4,
                 decoration: const InputDecoration(
+                  filled: false,
                   border: InputBorder.none,
+                  enabledBorder: InputBorder.none,
+                  focusedBorder: InputBorder.none,
                   contentPadding: EdgeInsets.all(12),
                 ),
                 style: const TextStyle(fontSize: 13, height: 1.5),
@@ -4163,7 +4278,8 @@ class _PostEditorPageState extends State<PostEditorPage>
                       style: const TextStyle(fontSize: 12),
                     ),
                     style: FilledButton.styleFrom(
-                      backgroundColor: Colors.orange.shade600,
+                      backgroundColor: const Color(0xFFC2410C),
+                      foregroundColor: Colors.white,
                       padding: const EdgeInsets.symmetric(vertical: 10),
                     ),
                   ),
@@ -4182,7 +4298,8 @@ class _PostEditorPageState extends State<PostEditorPage>
                       style: const TextStyle(fontSize: 12),
                     ),
                     style: FilledButton.styleFrom(
-                      backgroundColor: Colors.green.shade600,
+                      backgroundColor: const Color(0xFF15803D),
+                      foregroundColor: Colors.white,
                       padding: const EdgeInsets.symmetric(vertical: 10),
                     ),
                   ),
@@ -4198,12 +4315,12 @@ class _PostEditorPageState extends State<PostEditorPage>
                     Icon(
                       Icons.visibility_off_outlined,
                       size: 36,
-                      color: Colors.grey.shade400,
+                      color: colorScheme.onSurfaceVariant,
                     ),
                     const SizedBox(height: 8),
                     Text(
                       t(context, 'ai_summary_disabled_status'),
-                      style: TextStyle(color: Colors.grey.shade600),
+                      style: TextStyle(color: colorScheme.onSurfaceVariant),
                     ),
                   ],
                 ),
@@ -4280,7 +4397,9 @@ class _PostEditorPageState extends State<PostEditorPage>
           const SizedBox(height: 8),
           Container(
             decoration: BoxDecoration(
-              border: Border.all(color: Colors.grey.shade300),
+              border: Border.all(
+                color: Theme.of(context).colorScheme.outlineVariant,
+              ),
               borderRadius: BorderRadius.circular(8),
             ),
             child: DropdownButtonHideUnderline(
@@ -4342,18 +4461,19 @@ class SectionCard extends StatelessWidget {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
     final effectiveHeaderColor =
-        headerColor ?? (isDark ? Colors.grey.shade300 : Colors.grey.shade700);
+        headerColor ??
+        (isDark ? theme.colorScheme.onSurface : Colors.grey.shade800);
     final effectiveHeaderBgColor =
         headerBgColor ??
-        (isDark ? theme.colorScheme.surfaceContainerHigh : Colors.grey.shade50);
+        (isDark
+            ? theme.colorScheme.surfaceContainerHigh
+            : const Color(0xFFF8FAFC));
 
     return Container(
       decoration: BoxDecoration(
-        color: theme.cardColor,
+        color: theme.cardTheme.color ?? theme.colorScheme.surface,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-          color: theme.dividerColor.withValues(alpha: isDark ? 0.3 : 0.6),
-        ),
+        border: Border.all(color: theme.colorScheme.outlineVariant),
         boxShadow: [
           BoxShadow(
             color: Colors.black.withValues(alpha: isDark ? 0.2 : 0.04),
@@ -4486,7 +4606,10 @@ class _ContentStatsCardState extends State<_ContentStatsCard> {
         children: [
           Text(
             label,
-            style: TextStyle(fontSize: 13, color: Colors.grey.shade600),
+            style: TextStyle(
+              fontSize: 13,
+              color: Theme.of(_localContext).colorScheme.onSurfaceVariant,
+            ),
           ),
           Text(
             value,
@@ -4513,7 +4636,10 @@ class MetadataItem extends StatelessWidget {
         children: [
           Text(
             label,
-            style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+            style: TextStyle(
+              fontSize: 12,
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
           ),
           const SizedBox(height: 4),
           Text(

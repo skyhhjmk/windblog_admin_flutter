@@ -500,11 +500,53 @@ class _RepostManagementPageState extends State<RepostManagementPage>
     if (data.items.isEmpty) {
       return AdminStatusView.empty(title: t(context, 'repost_no_items'));
     }
-    return ListView.separated(
-      itemCount: data.items.length,
-      separatorBuilder: (context, index) => const SizedBox(height: 10),
-      itemBuilder: (context, itemIndex) =>
-          _buildItemCard(index, data.items[itemIndex]),
+    final pinScope = 'repost_tab_$index';
+    Object itemIdOf(Map<String, dynamic> item) =>
+        item['id'] ??
+        item['code'] ??
+        item['domain'] ??
+        item['deviceId'] ??
+        item['userId'] ??
+        '';
+    return AdminPinScopeBuilder(
+      builder: (context) {
+        final displayItems = AdminLocalPinStore.instance.sortWithPinned(
+          pinScope,
+          data.items,
+          itemIdOf,
+        );
+        return ListView.separated(
+          itemCount: displayItems.length,
+          separatorBuilder: (context, index) => const SizedBox(height: 10),
+          itemBuilder: (context, itemIndex) {
+            final item = displayItems[itemIndex];
+            final itemId = itemIdOf(item);
+            final pinned = AdminLocalPinStore.instance.isPinned(
+              pinScope,
+              itemId,
+            );
+            return Stack(
+              children: [
+                _buildItemCard(index, item),
+                Positioned(
+                  top: 6,
+                  right: 6,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (pinned) ...[
+                        const AdminPinnedBadge(),
+                        const SizedBox(width: 4),
+                      ],
+                      AdminPinButton(scope: pinScope, itemId: itemId),
+                    ],
+                  ),
+                ),
+              ],
+            );
+          },
+        );
+      },
     );
   }
 

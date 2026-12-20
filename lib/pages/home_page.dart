@@ -340,6 +340,13 @@ class _HomePageState extends State<HomePage> {
         selectedIcon: Icons.verified_user,
         submenuParent: '运营管理',
       ),
+      const _AdminNavigationItem(
+        labelKey: 'ads_management',
+        fallbackLabel: '广告管理',
+        icon: Icons.campaign_outlined,
+        selectedIcon: Icons.campaign,
+        submenuParent: '运营管理',
+      ),
     ];
     if (widget.user?.roleName == 'SUPER_ADMIN') {
       items.add(
@@ -1492,6 +1499,11 @@ class _HomePageState extends State<HomePage> {
           onAuthError: widget.onAuthError,
         );
       case 37:
+        return AdsManagementPage(
+          api: widget.api,
+          onAuthError: widget.onAuthError,
+        );
+      case 38:
         return HoneypotPage(api: widget.api, onAuthError: widget.onAuthError);
       default:
         return OverviewPage(api: widget.api, onAuthError: widget.onAuthError);

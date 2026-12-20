@@ -256,10 +256,8 @@ class AttachmentRefSyntax extends md.InlineSyntax {
 /// alone on a line made same-line blocks swallow the rest of the document.
 class HideContentSyntax extends md.BlockSyntax {
   @override
-  RegExp get pattern => RegExp(
-    r'^\[(hide-text|hide-attachment)\b',
-    caseSensitive: false,
-  );
+  RegExp get pattern =>
+      RegExp(r'^\[(hide-text|hide-attachment)\b', caseSensitive: false);
 
   const HideContentSyntax();
 
@@ -417,22 +415,22 @@ class CalloutElementBuilder extends MarkdownElementBuilder {
 
     switch (type) {
       case 'danger':
-        color = const Color(0xffef4444);
+        color = const Color(0xffdc2626);
         label = 'DANGER';
         icon = Icons.error_outline;
         break;
       case 'warning':
-        color = const Color(0xfff59e0b);
+        color = const Color(0xffb45309);
         label = 'WARNING';
         icon = Icons.warning_amber_rounded;
         break;
       case 'question':
-        color = const Color(0xff8b5cf6);
+        color = const Color(0xff7c3aed);
         label = 'QUESTION';
         icon = Icons.help_outline;
         break;
       default:
-        color = const Color(0xff3b82f6);
+        color = const Color(0xff2563eb);
         label = 'INFO';
         icon = Icons.info_outline;
     }
@@ -443,7 +441,9 @@ class CalloutElementBuilder extends MarkdownElementBuilder {
       clipBehavior: Clip.antiAlias, // For rounded corners
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: color.withValues(alpha: 0.2)),
+        border: Border.all(
+          color: color.withValues(alpha: colors.dark ? 0.5 : 0.3),
+        ),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -452,7 +452,7 @@ class CalloutElementBuilder extends MarkdownElementBuilder {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
             width: double.infinity,
-            color: color.withValues(alpha: 0.9), // Saturated
+            color: color,
             child: Row(
               children: [
                 Icon(icon, color: Colors.white, size: 14),
@@ -511,21 +511,26 @@ class ProgressElementBuilder extends MarkdownElementBuilder {
 
 class StatusBadgeElementBuilder extends MarkdownElementBuilder {
   @override
-  Widget? visitElementAfter(md.Element element, TextStyle? preferredStyle) {
+  Widget? visitElementAfterWithContext(
+    BuildContext context,
+    md.Element element,
+    TextStyle? preferredStyle,
+    TextStyle? parentStyle,
+  ) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final status = element.attributes['status'] ?? 'default';
-    Color color = status == 'p'
-        ? const Color(0xff10b981)
-        : (status == 'w'
-              ? const Color(0xfff59e0b)
-              : (status == 'e'
-                    ? const Color(0xffef4444)
-                    : const Color(0xff3b82f6)));
+    final Color color = switch (status) {
+      'p' => isDark ? const Color(0xff34d399) : const Color(0xff047857),
+      'w' => isDark ? const Color(0xfffbbf24) : const Color(0xff92400e),
+      'e' => isDark ? const Color(0xfff87171) : const Color(0xffb91c1c),
+      _ => isDark ? const Color(0xff60a5fa) : const Color(0xff1d4ed8),
+    };
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
       decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.1),
+        color: color.withValues(alpha: isDark ? 0.16 : 0.12),
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: color.withValues(alpha: 0.2)),
+        border: Border.all(color: color.withValues(alpha: isDark ? 0.4 : 0.3)),
       ),
       child: Text(
         element.textContent,
@@ -579,13 +584,16 @@ class HighlightElementBuilder extends MarkdownElementBuilder {
     TextStyle? preferredStyle,
     TextStyle? parentStyle,
   ) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Container(
-      color: const Color(0xfffef08a).withValues(alpha: 0.3),
+      color: isDark
+          ? const Color(0xff854d0e).withValues(alpha: 0.5)
+          : const Color(0xfffef08a).withValues(alpha: 0.85),
       padding: const EdgeInsets.symmetric(horizontal: 4),
       child: Text(
         element.textContent,
-        style: const TextStyle(
-          color: Color(0xfffde047),
+        style: TextStyle(
+          color: isDark ? const Color(0xfffef08a) : const Color(0xff713f12),
           fontSize: 15,
           height: 1.6,
           fontWeight: FontWeight.w500,
@@ -1050,12 +1058,20 @@ class GamificationHideBuilder extends MarkdownElementBuilder {
     final isAttachment = type == 'hide-attachment';
     final content = element.textContent;
 
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final headerBg = isDark ? const Color(0xff92400e) : const Color(0xffb45309);
     return Container(
       width: double.infinity,
       margin: const EdgeInsets.symmetric(vertical: 12),
       decoration: BoxDecoration(
-        color: Colors.amber.withValues(alpha: 0.05),
-        border: Border.all(color: Colors.amber.withValues(alpha: 0.3)),
+        color: isDark
+            ? const Color(0xff78350f).withValues(alpha: 0.22)
+            : Colors.amber.withValues(alpha: 0.08),
+        border: Border.all(
+          color: isDark
+              ? const Color(0xfff59e0b).withValues(alpha: 0.45)
+              : const Color(0xffd97706).withValues(alpha: 0.35),
+        ),
         borderRadius: BorderRadius.circular(8),
       ),
       child: Column(
@@ -1064,7 +1080,7 @@ class GamificationHideBuilder extends MarkdownElementBuilder {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
             decoration: BoxDecoration(
-              color: Colors.amber.withValues(alpha: 0.8),
+              color: headerBg,
               borderRadius: const BorderRadius.only(
                 topLeft: Radius.circular(7),
                 topRight: Radius.circular(7),
@@ -1124,31 +1140,40 @@ class GamificationHideBuilder extends MarkdownElementBuilder {
 
 class StoreItemBuilder extends MarkdownElementBuilder {
   @override
-  Widget? visitElementAfter(md.Element element, TextStyle? preferredStyle) {
+  Widget? visitElementAfterWithContext(
+    BuildContext context,
+    md.Element element,
+    TextStyle? preferredStyle,
+    TextStyle? parentStyle,
+  ) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final accent = isDark ? const Color(0xff60a5fa) : const Color(0xff1d4ed8);
     final id = element.attributes['id'] ?? '0';
     return Container(
       margin: const EdgeInsets.symmetric(vertical: 8),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       decoration: BoxDecoration(
-        color: Colors.blue.withValues(alpha: 0.05),
-        border: Border.all(color: Colors.blue.withValues(alpha: 0.2)),
+        color: accent.withValues(alpha: isDark ? 0.14 : 0.08),
+        border: Border.all(
+          color: accent.withValues(alpha: isDark ? 0.4 : 0.25),
+        ),
         borderRadius: BorderRadius.circular(8),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const Icon(Icons.shopping_bag_outlined, color: Colors.blue, size: 18),
+          Icon(Icons.shopping_bag_outlined, color: accent, size: 18),
           const SizedBox(width: 8),
           Text(
             '商店物品引用 (ID: $id)',
-            style: const TextStyle(
-              color: Colors.blue,
+            style: TextStyle(
+              color: accent,
               fontWeight: FontWeight.bold,
               fontSize: 13,
             ),
           ),
           const SizedBox(width: 4),
-          const Icon(Icons.arrow_forward_ios, color: Colors.blue, size: 10),
+          Icon(Icons.arrow_forward_ios, color: accent, size: 10),
         ],
       ),
     );
@@ -1160,14 +1185,21 @@ class StoreItemBuilder extends MarkdownElementBuilder {
 /// `LEGACY_ATTACHMENT_HTML`), so the preview matches what readers see.
 class MarkdownRegionBuilder extends MarkdownElementBuilder {
   @override
-  Widget? visitElementAfter(md.Element element, TextStyle? preferredStyle) {
+  Widget? visitElementAfterWithContext(
+    BuildContext context,
+    md.Element element,
+    TextStyle? preferredStyle,
+    TextStyle? parentStyle,
+  ) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final fg = isDark ? const Color(0xffcbd5e1) : const Color(0xff334155);
     final isHideImage = element.attributes['kind'] == 'hide-image';
     return Container(
       margin: const EdgeInsets.symmetric(vertical: 8),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       decoration: BoxDecoration(
-        color: Colors.blueGrey.withValues(alpha: 0.06),
-        border: Border.all(color: Colors.blueGrey.withValues(alpha: 0.25)),
+        color: fg.withValues(alpha: isDark ? 0.1 : 0.06),
+        border: Border.all(color: fg.withValues(alpha: isDark ? 0.3 : 0.25)),
         borderRadius: BorderRadius.circular(8),
       ),
       child: Row(
@@ -1175,7 +1207,7 @@ class MarkdownRegionBuilder extends MarkdownElementBuilder {
         children: [
           Icon(
             isHideImage ? Icons.image_outlined : Icons.attach_file,
-            color: Colors.blueGrey,
+            color: fg,
             size: 18,
           ),
           const SizedBox(width: 8),
@@ -1189,7 +1221,7 @@ class MarkdownRegionBuilder extends MarkdownElementBuilder {
                 const TextSpan(text: '：购买文章后解锁。'),
               ],
             ),
-            style: const TextStyle(color: Colors.blueGrey, fontSize: 13),
+            style: TextStyle(color: fg, fontSize: 13),
           ),
         ],
       ),
@@ -1339,9 +1371,11 @@ class _Model3dPreviewCardState extends State<Model3dPreviewCard>
     }
 
     final format = _detect3dFormat(cleanSrc);
-    final parsedHeight = (int.tryParse(rawHeight.replaceAll('px', '').trim()) ??
-            440)
-        .clamp(220, 900);
+    final parsedHeight =
+        (int.tryParse(rawHeight.replaceAll('px', '').trim()) ?? 440).clamp(
+          220,
+          900,
+        );
 
     return (
       src: cleanSrc,
@@ -1523,7 +1557,8 @@ class _Model3dPreviewCardState extends State<Model3dPreviewCard>
                     TextButton.icon(
                       onPressed: cfg.src.isEmpty
                           ? null
-                          : () => _toggleInteractivePreview(cfg.src, cfg.format),
+                          : () =>
+                                _toggleInteractivePreview(cfg.src, cfg.format),
                       icon: Icon(
                         _showInteractivePreview
                             ? Icons.visibility_off_outlined
@@ -1627,7 +1662,9 @@ class _Model3dPreviewCardState extends State<Model3dPreviewCard>
                           _loadError!,
                           textAlign: TextAlign.center,
                           style: TextStyle(
-                            color: isDark ? Colors.amber.shade200 : Colors.brown,
+                            color: isDark
+                                ? Colors.amber.shade200
+                                : Colors.brown,
                             fontSize: 12,
                           ),
                         ),
@@ -1654,7 +1691,8 @@ class _Model3dPreviewCardState extends State<Model3dPreviewCard>
                                 zoom: _zoom,
                                 wireframe: _wireframe,
                                 accentColor: colors.accent,
-                                isDarkStage: stageColor.computeLuminance() < 0.5,
+                                isDarkStage:
+                                    stageColor.computeLuminance() < 0.5,
                               ),
                               size: Size.infinite,
                             ),
@@ -1838,7 +1876,8 @@ class _ParsedMesh3D {
     final span = max(max(maxX - minX, maxY - minY), maxZ - minZ);
     final inv = span > 1e-6 ? 1.8 / span : 1.0;
 
-    _Vec3 norm(_Vec3 v) => _Vec3((v.x - cx) * inv, (v.y - cy) * inv, (v.z - cz) * inv);
+    _Vec3 norm(_Vec3 v) =>
+        _Vec3((v.x - cx) * inv, (v.y - cy) * inv, (v.z - cz) * inv);
     return [for (final t in tris) _Tri3D(norm(t.a), norm(t.b), norm(t.c))];
   }
 
@@ -2029,7 +2068,8 @@ class _ParsedMesh3D {
       final bv = bufferViews[bvIdx] as Map<String, dynamic>;
       final count = (acc['count'] as int?) ?? 0;
       final baseOffset =
-          ((bv['byteOffset'] as int?) ?? 0) + ((acc['byteOffset'] as int?) ?? 0);
+          ((bv['byteOffset'] as int?) ?? 0) +
+          ((acc['byteOffset'] as int?) ?? 0);
       final stride = (bv['byteStride'] as int?) ?? 12;
       final out = <_Vec3>[];
       for (var i = 0; i < count; i++) {
@@ -2057,7 +2097,8 @@ class _ParsedMesh3D {
       final count = (acc['count'] as int?) ?? 0;
       final compType = (acc['componentType'] as int?) ?? 5123;
       final baseOffset =
-          ((bv['byteOffset'] as int?) ?? 0) + ((acc['byteOffset'] as int?) ?? 0);
+          ((bv['byteOffset'] as int?) ?? 0) +
+          ((acc['byteOffset'] as int?) ?? 0);
       final out = <int>[];
       for (var i = 0; i < count; i++) {
         if (compType == 5121) {

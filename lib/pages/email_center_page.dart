@@ -1274,9 +1274,7 @@ class _EmailCenterPageState extends State<EmailCenterPage>
       children: [
         _buildSectionHeading('系统内置模板（只读）'),
         if (systemTemplates.isEmpty)
-          const Card(
-            child: ListTile(title: Text('暂无系统内置模板')),
-          )
+          const Card(child: ListTile(title: Text('暂无系统内置模板')))
         else
           for (final template in systemTemplates)
             Card(
@@ -1334,9 +1332,7 @@ class _EmailCenterPageState extends State<EmailCenterPage>
           ],
         ),
         if (templates.isEmpty)
-          const Card(
-            child: ListTile(title: Text('暂无自定义邮件模板，可点击右上角新增或从系统模板复制')),
-          )
+          const Card(child: ListTile(title: Text('暂无自定义邮件模板，可点击右上角新增或从系统模板复制')))
         else
           for (final template in templates)
             Card(
@@ -1461,38 +1457,73 @@ class _EmailCenterPageState extends State<EmailCenterPage>
       return const AdminStatusView.empty(title: '暂无投递记录');
     }
     return Card(
-      child: ListView.separated(
-        physics: const BouncingScrollPhysics(),
-        itemCount: deliveries.length,
-        separatorBuilder: (context, index) => const Divider(height: 1),
-        itemBuilder: (context, index) {
-          final delivery = deliveries[index];
-          final status = _deliveryStatusLabel(delivery.status);
-          final error = delivery.lastError;
-          return ListTile(
-            title: Text(
-              delivery.subject,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-            subtitle: Text(
-              '${delivery.recipientAddress} · ${delivery.scenario} · $status'
-              '${error == null || error.isEmpty ? '' : '\n失败原因：$error'}',
-              maxLines: 3,
-              overflow: TextOverflow.ellipsis,
-            ),
-            trailing: delivery.status == 'SENT'
-                ? const Icon(Icons.check_circle_outline, color: Colors.green)
-                : delivery.status == 'IN_FLIGHT'
-                ? const SizedBox(
-                    width: 20,
-                    height: 20,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : TextButton(
-                    onPressed: () => _retryDelivery(delivery.id),
-                    child: const Text('重试'),
-                  ),
+      child: AdminPinScopeBuilder(
+        builder: (context) {
+          const pinScope = 'email_deliveries';
+          final displayDeliveries = AdminLocalPinStore.instance.sortWithPinned(
+            pinScope,
+            deliveries,
+            (d) => d.id,
+          );
+          return ListView.separated(
+            physics: const BouncingScrollPhysics(),
+            itemCount: displayDeliveries.length,
+            separatorBuilder: (context, index) => const Divider(height: 1),
+            itemBuilder: (context, index) {
+              final delivery = displayDeliveries[index];
+              final pinned = AdminLocalPinStore.instance.isPinned(
+                pinScope,
+                delivery.id,
+              );
+              final status = _deliveryStatusLabel(delivery.status);
+              final error = delivery.lastError;
+              return ListTile(
+                title: Row(
+                  children: [
+                    if (pinned) ...[
+                      const AdminPinnedBadge(),
+                      const SizedBox(width: 6),
+                    ],
+                    Expanded(
+                      child: Text(
+                        delivery.subject,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ],
+                ),
+                subtitle: Text(
+                  '${delivery.recipientAddress} · ${delivery.scenario} · $status'
+                  '${error == null || error.isEmpty ? '' : '\n失败原因：$error'}',
+                  maxLines: 3,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    AdminPinButton(scope: pinScope, itemId: delivery.id),
+                    const SizedBox(width: 4),
+                    if (delivery.status == 'SENT')
+                      const Icon(
+                        Icons.check_circle_outline,
+                        color: Colors.green,
+                      )
+                    else if (delivery.status == 'IN_FLIGHT')
+                      const SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    else
+                      TextButton(
+                        onPressed: () => _retryDelivery(delivery.id),
+                        child: const Text('重试'),
+                      ),
+                  ],
+                ),
+              );
+            },
           );
         },
       ),

@@ -629,35 +629,44 @@ class _CommentsPageState extends State<CommentsPage> {
                 const SizedBox(height: 8),
                 Expanded(
                   child: Card(
-                    child: ListView.separated(
-                      physics: const BouncingScrollPhysics(),
-                      itemCount: comments.length,
-                      separatorBuilder: (context, index) =>
-                          const Divider(height: 1),
-                      itemBuilder: (context, index) {
-                        final comment = comments[index];
-                        final isSelected = _selected.contains(comment.id);
-                        final isAborting = _abortingIds.contains(comment.id);
-                        return _CommentTile(
-                          comment: comment,
-                          selected: isSelected,
-                          onSelectChanged: _bulkRunning
-                              ? null
-                              : (val) => _toggleSelect(comment.id, val),
-                          statusColor: _getStatusColor(comment.status),
-                          auditStateColor: _getAuditStateColor(
-                            comment.aiAuditState,
-                            comment,
-                          ),
-                          dateText: _formatDate(comment.createdAt),
-                          formatElapsed: _formatElapsed,
-                          isAborting: isAborting,
-                          onAbortAudit: comment.canAbortAudit
-                              ? () => _abortCommentAudit(comment)
-                              : null,
-                          onOpenDetails: () => _showCommentDetails(comment),
-                          t: (key, {fallback}) =>
-                              t(context, key, fallback: fallback),
+                    child: AdminPinScopeBuilder(
+                      builder: (context) {
+                        const pinScope = 'comments';
+                        final displayComments = AdminLocalPinStore.instance
+                            .sortWithPinned(pinScope, comments, (c) => c.id);
+                        return ListView.separated(
+                          physics: const BouncingScrollPhysics(),
+                          itemCount: displayComments.length,
+                          separatorBuilder: (context, index) =>
+                              const Divider(height: 1),
+                          itemBuilder: (context, index) {
+                            final comment = displayComments[index];
+                            final isSelected = _selected.contains(comment.id);
+                            final isAborting = _abortingIds.contains(
+                              comment.id,
+                            );
+                            return _CommentTile(
+                              comment: comment,
+                              selected: isSelected,
+                              onSelectChanged: _bulkRunning
+                                  ? null
+                                  : (val) => _toggleSelect(comment.id, val),
+                              statusColor: _getStatusColor(comment.status),
+                              auditStateColor: _getAuditStateColor(
+                                comment.aiAuditState,
+                                comment,
+                              ),
+                              dateText: _formatDate(comment.createdAt),
+                              formatElapsed: _formatElapsed,
+                              isAborting: isAborting,
+                              onAbortAudit: comment.canAbortAudit
+                                  ? () => _abortCommentAudit(comment)
+                                  : null,
+                              onOpenDetails: () => _showCommentDetails(comment),
+                              t: (key, {fallback}) =>
+                                  t(context, key, fallback: fallback),
+                            );
+                          },
                         );
                       },
                     ),
@@ -1326,11 +1335,14 @@ class _CommentTile extends StatelessWidget {
         runSpacing: 4,
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
+          if (AdminLocalPinStore.instance.isPinned('comments', comment.id))
+            const AdminPinnedBadge(),
           Text(
             comment.userName,
             overflow: TextOverflow.ellipsis,
             style: const TextStyle(fontWeight: FontWeight.w600),
           ),
+          AdminPinButton(scope: 'comments', itemId: comment.id, iconSize: 16),
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
             decoration: BoxDecoration(

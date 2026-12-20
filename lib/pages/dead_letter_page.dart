@@ -153,82 +153,105 @@ class _DeadLetterPageState extends State<DeadLetterPage> {
     return Column(
       children: [
         Expanded(
-          child: ListView.builder(
-            itemCount: messages.length,
-            itemBuilder: (context, index) {
-              final message = messages[index];
-              return Card(
-                margin: const EdgeInsets.only(bottom: 8),
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
+          child: AdminPinScopeBuilder(
+            builder: (context) {
+              const pinScope = 'dead_letter';
+              final displayMessages = AdminLocalPinStore.instance
+                  .sortWithPinned(pinScope, messages, (m) => m.id);
+              return ListView.builder(
+                itemCount: displayMessages.length,
+                itemBuilder: (context, index) {
+                  final message = displayMessages[index];
+                  final pinned = AdminLocalPinStore.instance.isPinned(
+                    pinScope,
+                    message.id,
+                  );
+                  return Card(
+                    margin: const EdgeInsets.only(bottom: 8),
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(
-                            '消息 ID: ${message.id}',
-                            style: const TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                          const Spacer(),
-                          Chip(
-                            label: Text(
-                              message.statusText,
-                              style: TextStyle(
-                                color: _getStatusTextColor(
+                          Row(
+                            children: [
+                              if (pinned) ...[
+                                const AdminPinnedBadge(),
+                                const SizedBox(width: 6),
+                              ],
+                              Text(
+                                '消息 ID: ${message.id}',
+                                style: const TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                              const Spacer(),
+                              AdminPinButton(
+                                scope: pinScope,
+                                itemId: message.id,
+                              ),
+                              const SizedBox(width: 4),
+                              Chip(
+                                label: Text(
+                                  message.statusText,
+                                  style: TextStyle(
+                                    color: _getStatusTextColor(
+                                      context,
+                                      message.status,
+                                    ),
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                backgroundColor: _getStatusColor(
                                   context,
                                   message.status,
                                 ),
-                                fontWeight: FontWeight.w600,
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          Text('队列: ${message.queueName}'),
+                          Text('重试次数: ${message.retryCount}'),
+                          Text(
+                            '${t(context, 'created_at')}: ${DateTimeFormatter.formatDateTime(context, message.createdAt, includeSeconds: true)}',
+                          ),
+                          if (message.errorReason != null &&
+                              message.errorReason!.isNotEmpty)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 8),
+                              child: Text(
+                                '错误原因: ${message.errorReason}',
+                                style: const TextStyle(color: Colors.red),
                               ),
                             ),
-                            backgroundColor: _getStatusColor(
-                              context,
-                              message.status,
-                            ),
+                          const SizedBox(height: 8),
+                          Row(
+                            children: [
+                              OutlinedButton.icon(
+                                onPressed: () => _retryMessage(message),
+                                icon: const Icon(Icons.replay),
+                                label: const Text('重试'),
+                              ),
+                              const SizedBox(width: 8),
+                              OutlinedButton.icon(
+                                onPressed: () => _deleteMessage(message),
+                                icon: const Icon(
+                                  Icons.delete,
+                                  color: Colors.red,
+                                ),
+                                label: const Text(
+                                  '删除',
+                                  style: TextStyle(color: Colors.red),
+                                ),
+                              ),
+                            ],
                           ),
                         ],
                       ),
-                      const SizedBox(height: 8),
-                      Text('队列: ${message.queueName}'),
-                      Text('重试次数: ${message.retryCount}'),
-                      Text(
-                        '${t(context, 'created_at')}: ${DateTimeFormatter.formatDateTime(context, message.createdAt, includeSeconds: true)}',
-                      ),
-                      if (message.errorReason != null &&
-                          message.errorReason!.isNotEmpty)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 8),
-                          child: Text(
-                            '错误原因: ${message.errorReason}',
-                            style: const TextStyle(color: Colors.red),
-                          ),
-                        ),
-                      const SizedBox(height: 8),
-                      Row(
-                        children: [
-                          OutlinedButton.icon(
-                            onPressed: () => _retryMessage(message),
-                            icon: const Icon(Icons.replay),
-                            label: const Text('重试'),
-                          ),
-                          const SizedBox(width: 8),
-                          OutlinedButton.icon(
-                            onPressed: () => _deleteMessage(message),
-                            icon: const Icon(Icons.delete, color: Colors.red),
-                            label: const Text(
-                              '删除',
-                              style: TextStyle(color: Colors.red),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
+                    ),
+                  );
+                },
               );
             },
           ),

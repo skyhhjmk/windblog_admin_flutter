@@ -121,7 +121,10 @@ class VisibilityRegionsSelector extends StatelessWidget {
                     'visibility_regions_selected_count',
                     fallback: '已选择 %d 个可见区域',
                   ).replaceAll('%d', selectedRegions.length.toString()),
-            style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+            style: TextStyle(
+              fontSize: 12,
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
           ),
           const SizedBox(height: 6),
           Wrap(
@@ -145,7 +148,10 @@ class VisibilityRegionsSelector extends StatelessWidget {
           const SizedBox(height: 4),
           Text(
             displayDesc,
-            style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
+            style: TextStyle(
+              fontSize: 11,
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
           ),
         ],
       ],

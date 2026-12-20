@@ -17,6 +17,7 @@
   "posts": "Posts",
   "media": "Media",
   "users": "Users",
+  "ads_management": "Advertisements",
   "permissions": "Permissions",
   "ai_providers": "AI Providers",
   "logout": "Logout",
@@ -540,6 +541,14 @@
   "ai_send_request": "Send Request",
   "ai_response_result": "Response Result:",
   "ai_deep_thinking": "Deep Thinking",
+  "ai_deep_thinking_hint": "Enable model deep thinking mode (requires provider and model support)",
+  "ai_reasoning_effort": "Reasoning Effort",
+  "ai_reasoning_effort_hint": "Controls model reasoning depth (support varies by model)",
+  "ai_reasoning_effort_default": "Default (Model default)",
+  "ai_reasoning_effort_minimal": "Minimal (minimal)",
+  "ai_reasoning_effort_low": "Low (low)",
+  "ai_reasoning_effort_medium": "Medium (medium)",
+  "ai_reasoning_effort_high": "High (high)",
   "ai_waiting_result": "Waiting for response...",
   "no_parent": "None",
   "batch_retry_result": "Batch Retry Result",
@@ -994,5 +1003,8 @@
   "last_login_location": "Last Login Location",
   "last_login_time": "Last Login Time",
   "publish_ip": "Publish IP",
-  "publish_location": "Publish Location"
+  "publish_location": "Publish Location",
+  "admin_pin_local": "Pin locally",
+  "admin_unpin_local": "Unpin",
+  "admin_pinned_badge": "Pinned"
 }

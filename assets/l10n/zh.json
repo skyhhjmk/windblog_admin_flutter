@@ -17,6 +17,7 @@
   "posts": "文章",
   "media": "媒体库",
   "users": "用户",
+  "ads_management": "广告管理",
   "permissions": "权限",
   "ai_providers": "AI 供应商",
   "logout": "退出登录",
@@ -540,6 +541,14 @@
   "ai_send_request": "发送请求",
   "ai_response_result": "响应结果:",
   "ai_deep_thinking": "深度思考",
+  "ai_deep_thinking_hint": "开启模型深度思考模式（需模型及供应商支持）",
+  "ai_reasoning_effort": "思考等级",
+  "ai_reasoning_effort_hint": "控制模型推理深度（不同模型支持程度不同）",
+  "ai_reasoning_effort_default": "默认（由模型决定）",
+  "ai_reasoning_effort_minimal": "极低 (minimal)",
+  "ai_reasoning_effort_low": "低 (low)",
+  "ai_reasoning_effort_medium": "中 (medium)",
+  "ai_reasoning_effort_high": "高 (high)",
   "ai_waiting_result": "等待响应...",
   "no_parent": "无",
   "batch_retry_result": "批量重试结果",
@@ -994,5 +1003,8 @@
   "last_login_location": "最后登录地点",
   "last_login_time": "最后登录时间",
   "publish_ip": "发布 IP",
-  "publish_location": "发布地点"
+  "publish_location": "发布地点",
+  "admin_pin_local": "本地置顶",
+  "admin_unpin_local": "取消本地置顶",
+  "admin_pinned_badge": "置顶"
 }

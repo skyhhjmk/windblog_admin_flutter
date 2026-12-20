@@ -11,10 +11,12 @@ class ArticlePreviewPalette {
       dark ? Colors.white.withValues(alpha: .9) : const Color(0xff111827);
   Color get accent => dark ? const Color(0xff06b6d4) : const Color(0xff0891b2);
   Color get input => dark ? const Color(0xff161b22) : const Color(0xfff3f4f6);
+  Color get codeForeground =>
+      dark ? const Color(0xff22d3ee) : const Color(0xff0e7490);
   Color get border =>
-      (dark ? Colors.white : Colors.black).withValues(alpha: dark ? .05 : .08);
+      (dark ? Colors.white : Colors.black).withValues(alpha: dark ? .14 : .12);
   Color get hover =>
-      (dark ? Colors.white : Colors.black).withValues(alpha: dark ? .01 : .02);
+      (dark ? Colors.white : Colors.black).withValues(alpha: dark ? .05 : .03);
   static ArticlePreviewPalette of(BuildContext context) =>
       ArticlePreviewPalette(Theme.of(context).brightness == Brightness.dark);
 }
@@ -46,10 +48,14 @@ MarkdownStyleSheet articlePreviewStyle(BuildContext context) {
     blockSpacing: 0,
     listBullet: body,
     listIndent: 24,
+    strong: body.copyWith(color: colors.main, fontWeight: FontWeight.w700),
+    em: body.copyWith(fontStyle: FontStyle.italic),
+    del: body.copyWith(decoration: TextDecoration.lineThrough),
+    checkbox: body.copyWith(color: colors.accent),
     code: body.copyWith(
       fontFamily: 'monospace',
       fontSize: 13.5,
-      color: colors.accent.withValues(alpha: .8),
+      color: colors.codeForeground,
       backgroundColor: colors.input,
     ),
     codeblockPadding: const EdgeInsets.all(8),
@@ -69,9 +75,9 @@ MarkdownStyleSheet articlePreviewStyle(BuildContext context) {
       border: Border(
         left: BorderSide(
           color: colors.dark
-              ? const Color(0xff164e63)
-              : const Color(0xffcffafe),
-          width: 2,
+              ? const Color(0xff0891b2)
+              : const Color(0xff06b6d4),
+          width: 3,
         ),
       ),
       borderRadius: BorderRadius.circular(4),

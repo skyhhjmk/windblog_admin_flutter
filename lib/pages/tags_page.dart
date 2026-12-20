@@ -1,11 +1,7 @@
 part of 'package:windblog_admin_flutter/main.dart';
 
 class TagsPage extends StatefulWidget {
-  const TagsPage({
-    super.key,
-    required this.api,
-    required this.onAuthError,
-  });
+  const TagsPage({super.key, required this.api, required this.onAuthError});
 
   final AdminApiClient api;
   final VoidCallback onAuthError;
@@ -53,7 +49,8 @@ class _TagsPageState extends State<TagsPage> {
       widget.onAuthError();
     } catch (e) {
       if (mounted) {
-        AdminFeedback.showSnackBar(context,
+        AdminFeedback.showSnackBar(
+          context,
           SnackBar(content: Text('${t(context, 'load_failed')}: $e')),
         );
       }
@@ -76,7 +73,8 @@ class _TagsPageState extends State<TagsPage> {
       widget.onAuthError();
     } catch (e) {
       if (!mounted) return;
-      AdminFeedback.showSnackBar(context,
+      AdminFeedback.showSnackBar(
+        context,
         SnackBar(content: Text('${t(context, 'save_failed')}$e')),
       );
     }
@@ -96,7 +94,8 @@ class _TagsPageState extends State<TagsPage> {
       widget.onAuthError();
     } catch (e) {
       if (!mounted) return;
-      AdminFeedback.showSnackBar(context,
+      AdminFeedback.showSnackBar(
+        context,
         SnackBar(content: Text('${t(context, 'save_failed')}$e')),
       );
     }
@@ -105,22 +104,22 @@ class _TagsPageState extends State<TagsPage> {
   Future<void> _deleteTag(TagItem tag) async {
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (context) =>
-          AlertDialog(
-            title: Text(t(context, 'confirm_delete')),
-            content: Text(t(context, 'confirm_delete_tag').replaceAll(
-                '%s', tag.displayName)),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(context, false),
-                child: Text(t(context, 'cancel')),
-              ),
-              FilledButton(
-                onPressed: () => Navigator.pop(context, true),
-                child: Text(t(context, 'delete')),
-              ),
-            ],
+      builder: (context) => AlertDialog(
+        title: Text(t(context, 'confirm_delete')),
+        content: Text(
+          t(context, 'confirm_delete_tag').replaceAll('%s', tag.displayName),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: Text(t(context, 'cancel')),
           ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(t(context, 'delete')),
+          ),
+        ],
+      ),
     );
     if (confirmed != true) return;
 
@@ -131,7 +130,8 @@ class _TagsPageState extends State<TagsPage> {
       widget.onAuthError();
     } catch (e) {
       if (!mounted) return;
-      AdminFeedback.showSnackBar(context,
+      AdminFeedback.showSnackBar(
+        context,
         SnackBar(content: Text('${t(context, 'delete_failed')}$e')),
       );
     }
@@ -163,9 +163,12 @@ class _TagsPageState extends State<TagsPage> {
                 : tags.isEmpty
                 ? Center(child: Text(t(context, 'no_tags')))
                 : Card(
-                    child: Builder(
+                    child: AdminPinScopeBuilder(
                       builder: (context) {
-                        final pagedTags = _pagination.slice(tags);
+                        const pinScope = 'tags';
+                        final sortedTags = AdminLocalPinStore.instance
+                            .sortWithPinned(pinScope, tags, (tag) => tag.id);
+                        final pagedTags = _pagination.slice(sortedTags);
                         final isDark =
                             Theme.of(context).brightness == Brightness.dark;
                         return ListView.separated(
@@ -175,6 +178,10 @@ class _TagsPageState extends State<TagsPage> {
                               const Divider(height: 1),
                           itemBuilder: (context, index) {
                             final tag = pagedTags[index];
+                            final pinned = AdminLocalPinStore.instance.isPinned(
+                              pinScope,
+                              tag.id,
+                            );
                             return ListTile(
                               leading: const Icon(
                                 Icons.label,
@@ -182,6 +189,10 @@ class _TagsPageState extends State<TagsPage> {
                               ),
                               title: Row(
                                 children: [
+                                  if (pinned) ...[
+                                    const AdminPinnedBadge(),
+                                    const SizedBox(width: 6),
+                                  ],
                                   Text(tag.displayName),
                                   const SizedBox(width: 8),
                                   Container(
@@ -212,8 +223,13 @@ class _TagsPageState extends State<TagsPage> {
                               ),
                               subtitle: Text(tag.slug),
                               trailing: Wrap(
-                                spacing: 8,
+                                spacing: 4,
+                                crossAxisAlignment: WrapCrossAlignment.center,
                                 children: [
+                                  AdminPinButton(
+                                    scope: pinScope,
+                                    itemId: tag.id,
+                                  ),
                                   TextButton(
                                     onPressed: () => _editTag(tag),
                                     child: Text(t(context, 'edit')),
@@ -243,9 +259,7 @@ class _TagsPageState extends State<TagsPage> {
 }
 
 class _TagEditDialog extends StatefulWidget {
-  const _TagEditDialog({
-    this.tag,
-  });
+  const _TagEditDialog({this.tag});
 
   final TagItem? tag;
 
@@ -264,9 +278,7 @@ class _TagEditDialogState extends State<_TagEditDialog> {
     final tag = widget.tag;
     slugCtrl = TextEditingController(text: tag?.slug ?? '');
     nameCtrl = TextEditingController(text: tag?.zhName ?? '');
-    descCtrl = TextEditingController(
-      text: tag?.zhDescription ?? '',
-    );
+    descCtrl = TextEditingController(text: tag?.zhDescription ?? '');
   }
 
   @override
@@ -295,9 +307,10 @@ class _TagEditDialogState extends State<_TagEditDialog> {
                 suffixIcon: IconButton(
                   icon: const Icon(Icons.autorenew),
                   onPressed: () {
-                    final text = nameCtrl.text.toLowerCase().replaceAll(
-                        RegExp(r'[^a-z0-9]+'), '-').replaceAll(
-                        RegExp(r'^-+|-+$'), '');
+                    final text = nameCtrl.text
+                        .toLowerCase()
+                        .replaceAll(RegExp(r'[^a-z0-9]+'), '-')
+                        .replaceAll(RegExp(r'^-+|-+$'), '');
                     slugCtrl.text = text;
                   },
                   tooltip: t(context, 'auto_generate_tooltip'),
@@ -332,23 +345,19 @@ class _TagEditDialogState extends State<_TagEditDialog> {
 
             final request = isEdit
                 ? TagUpdateRequest(
-              slug: slug,
-              name: {'zh-cn': name},
-              description: descCtrl.text
-                  .trim()
-                  .isEmpty
-                  ? null
-                  : {'zh-cn': descCtrl.text.trim()},
-            )
+                    slug: slug,
+                    name: {'zh-cn': name},
+                    description: descCtrl.text.trim().isEmpty
+                        ? null
+                        : {'zh-cn': descCtrl.text.trim()},
+                  )
                 : TagCreateRequest(
-              slug: slug,
-              name: {'zh-cn': name},
-              description: descCtrl.text
-                  .trim()
-                  .isEmpty
-                  ? null
-                  : {'zh-cn': descCtrl.text.trim()},
-            );
+                    slug: slug,
+                    name: {'zh-cn': name},
+                    description: descCtrl.text.trim().isEmpty
+                        ? null
+                        : {'zh-cn': descCtrl.text.trim()},
+                  );
             Navigator.pop(context, request);
           },
           child: Text(t(context, 'save')),

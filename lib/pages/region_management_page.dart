@@ -425,64 +425,98 @@ class _RegionManagementPageState extends State<RegionManagementPage> {
                 ? Center(child: Text('错误: $_error'))
                 : _rules.isEmpty
                 ? const Center(child: Text('暂无规则'))
-                : ListView.builder(
-                    physics: const BouncingScrollPhysics(),
-                    itemCount: _rules.length,
-                    itemBuilder: (context, index) {
-                      final rule = _rules[index];
-                      return Card(
-                        child: ListTile(
-                          leading: Builder(
-                            builder: (context) {
-                              final isDark =
-                                  Theme.of(context).brightness ==
-                                  Brightness.dark;
-                              return CircleAvatar(
-                                backgroundColor: rule.isEnabled
-                                    ? (isDark
-                                          ? const Color(0xFF14532D)
-                                          : Colors.green.shade100)
-                                    : (isDark
-                                          ? const Color(0xFF334155)
-                                          : Colors.grey.shade200),
-                                child: Text(
-                                  rule.region.toUpperCase(),
-                                  style: TextStyle(
-                                    fontSize: 10,
-                                    fontWeight: FontWeight.bold,
-                                    color: rule.isEnabled
+                : AdminPinScopeBuilder(
+                    builder: (context) {
+                      const pinScope = 'regions';
+                      final displayRules = AdminLocalPinStore.instance
+                          .sortWithPinned(
+                            pinScope,
+                            _rules,
+                            (r) => r.id ?? '${r.region}:${r.pattern}',
+                          );
+                      return ListView.builder(
+                        physics: const BouncingScrollPhysics(),
+                        itemCount: displayRules.length,
+                        itemBuilder: (context, index) {
+                          final rule = displayRules[index];
+                          final pinId =
+                              rule.id ?? '${rule.region}:${rule.pattern}';
+                          final pinned = AdminLocalPinStore.instance.isPinned(
+                            pinScope,
+                            pinId,
+                          );
+                          return Card(
+                            child: ListTile(
+                              leading: Builder(
+                                builder: (context) {
+                                  final isDark =
+                                      Theme.of(context).brightness ==
+                                      Brightness.dark;
+                                  return CircleAvatar(
+                                    backgroundColor: rule.isEnabled
                                         ? (isDark
-                                              ? Colors.green.shade200
-                                              : Colors.green.shade900)
+                                              ? const Color(0xFF14532D)
+                                              : Colors.green.shade100)
                                         : (isDark
-                                              ? Colors.grey.shade300
-                                              : Colors.grey.shade800),
+                                              ? const Color(0xFF334155)
+                                              : Colors.grey.shade200),
+                                    child: Text(
+                                      rule.region.toUpperCase(),
+                                      style: TextStyle(
+                                        fontSize: 10,
+                                        fontWeight: FontWeight.bold,
+                                        color: rule.isEnabled
+                                            ? (isDark
+                                                  ? Colors.green.shade200
+                                                  : Colors.green.shade900)
+                                            : (isDark
+                                                  ? Colors.grey.shade300
+                                                  : Colors.grey.shade800),
+                                      ),
+                                    ),
+                                  );
+                                },
+                              ),
+                              title: Row(
+                                children: [
+                                  if (pinned) ...[
+                                    const AdminPinnedBadge(),
+                                    const SizedBox(width: 6),
+                                  ],
+                                  Expanded(
+                                    child: Text(
+                                      rule.name,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
                                   ),
-                                ),
-                              );
-                            },
-                          ),
-                          title: Text(rule.name),
-                          subtitle: Text(
-                            '类型: ${rule.ruleType} | 模式: ${rule.pattern} | 优先级: ${rule.priority}',
-                          ),
-                          trailing: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              IconButton(
-                                icon: const Icon(Icons.edit),
-                                onPressed: () => _showRuleDialog(rule),
+                                ],
                               ),
-                              IconButton(
-                                icon: const Icon(
-                                  Icons.delete,
-                                  color: Colors.red,
-                                ),
-                                onPressed: () => _deleteRule(rule.id!),
+                              subtitle: Text(
+                                '类型: ${rule.ruleType} | 模式: ${rule.pattern} | 优先级: ${rule.priority}',
                               ),
-                            ],
-                          ),
-                        ),
+                              trailing: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  AdminPinButton(
+                                    scope: pinScope,
+                                    itemId: pinId,
+                                  ),
+                                  IconButton(
+                                    icon: const Icon(Icons.edit),
+                                    onPressed: () => _showRuleDialog(rule),
+                                  ),
+                                  IconButton(
+                                    icon: const Icon(
+                                      Icons.delete,
+                                      color: Colors.red,
+                                    ),
+                                    onPressed: () => _deleteRule(rule.id!),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          );
+                        },
                       );
                     },
                   ),

@@ -216,11 +216,20 @@ class _OutboxPageState extends State<OutboxPage>
       return const AdminStatusView.empty(title: '暂无 Outbox 事件');
     }
     return Card(
-      child: ListView.separated(
-        physics: const BouncingScrollPhysics(),
-        itemCount: _items.length,
-        separatorBuilder: (context, index) => const Divider(height: 1),
-        itemBuilder: (context, index) => _buildItem(_items[index]),
+      child: AdminPinScopeBuilder(
+        builder: (context) {
+          final displayItems = AdminLocalPinStore.instance.sortWithPinned(
+            'outbox',
+            _items,
+            (item) => item.id,
+          );
+          return ListView.separated(
+            physics: const BouncingScrollPhysics(),
+            itemCount: displayItems.length,
+            separatorBuilder: (context, index) => const Divider(height: 1),
+            itemBuilder: (context, index) => _buildItem(displayItems[index]),
+          );
+        },
       ),
     );
   }
@@ -244,15 +253,23 @@ class _OutboxPageState extends State<OutboxPage>
     final failed = item.status == 'FAILED';
     final statusColor = failed ? Colors.red : Colors.blue;
     final createdAt = DateTimeFormatter.formatHuman(context, item.createdAt);
+    final pinned = AdminLocalPinStore.instance.isPinned('outbox', item.id);
     return ListTile(
       leading: CircleAvatar(
         backgroundColor: statusColor.withValues(alpha: 0.12),
         child: Icon(Icons.sync_alt, color: statusColor),
       ),
-      title: Text(
-        '#${item.id} ${item.eventType}',
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
+      title: Row(
+        children: [
+          if (pinned) ...[const AdminPinnedBadge(), const SizedBox(width: 6)],
+          Expanded(
+            child: Text(
+              '#${item.id} ${item.eventType}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        ],
       ),
       subtitle: Text(
         '状态：${item.status} · 尝试：${item.attemptCount} · Trace：${item.traceId}\n创建：$createdAt'
@@ -260,12 +277,20 @@ class _OutboxPageState extends State<OutboxPage>
         maxLines: AdminBreakpoints.isPhone(context) ? 5 : 3,
         overflow: TextOverflow.ellipsis,
       ),
-      trailing: failed
-          ? FilledButton.tonal(
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          AdminPinButton(scope: 'outbox', itemId: item.id),
+          const SizedBox(width: 4),
+          if (failed)
+            FilledButton.tonal(
               onPressed: () => _replay(item),
               child: const Text('重放'),
             )
-          : const Icon(Icons.lock_outline, size: 20),
+          else
+            const Icon(Icons.lock_outline, size: 20),
+        ],
+      ),
     );
   }
 }

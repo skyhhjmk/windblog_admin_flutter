@@ -353,228 +353,265 @@ class _UserProfileReviewsPageState extends State<UserProfileReviewsPage> {
                   )
                 : _items.isEmpty
                 ? const Center(child: Text('暂无符合条件的资料变更记录'))
-                : ListView.separated(
-                    itemCount: _items.length,
-                    separatorBuilder: (_, _) => const SizedBox(height: 10),
-                    itemBuilder: (context, index) {
-                      final item = _items[index];
-                      final id = (item['id'] as num).toInt();
-                      final status = item['status']?.toString() ?? 'PENDING';
-                      final aiStatus =
-                          item['aiStatus']?.toString() ?? 'NOT_RUN';
-                      final hasPendingAvatar = item['hasPendingAvatar'] == true;
-                      final oldAvatar = item['oldAvatar']?.toString();
-                      final isPending = status == 'PENDING';
+                : AdminPinScopeBuilder(
+                    builder: (context) {
+                      const pinScope = 'user_profile_reviews';
+                      final displayItems = AdminLocalPinStore.instance
+                          .sortWithPinned(
+                            pinScope,
+                            _items,
+                            (item) => (item['id'] as num).toInt(),
+                          );
+                      return ListView.separated(
+                        itemCount: displayItems.length,
+                        separatorBuilder: (_, _) => const SizedBox(height: 10),
+                        itemBuilder: (context, index) {
+                          final item = displayItems[index];
+                          final id = (item['id'] as num).toInt();
+                          final pinned = AdminLocalPinStore.instance.isPinned(
+                            pinScope,
+                            id,
+                          );
+                          final status =
+                              item['status']?.toString() ?? 'PENDING';
+                          final aiStatus =
+                              item['aiStatus']?.toString() ?? 'NOT_RUN';
+                          final hasPendingAvatar =
+                              item['hasPendingAvatar'] == true;
+                          final oldAvatar = item['oldAvatar']?.toString();
+                          final isPending = status == 'PENDING';
 
-                      return Card(
-                        child: Padding(
-                          padding: const EdgeInsets.all(14),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
+                          return Card(
+                            child: Padding(
+                              padding: const EdgeInsets.all(14),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  if (isPending)
-                                    Checkbox(
-                                      value: _selectedIds.contains(id),
-                                      onChanged: (v) {
-                                        setState(() {
-                                          if (v == true) {
-                                            _selectedIds.add(id);
-                                          } else {
-                                            _selectedIds.remove(id);
-                                          }
-                                        });
-                                      },
-                                    ),
-                                  Expanded(
-                                    child: Text(
-                                      '${item['username'] ?? ''} (${item['email'] ?? '-'}) · #$id',
-                                      style: const TextStyle(
-                                        fontWeight: FontWeight.bold,
-                                      ),
-                                    ),
-                                  ),
-                                  Chip(
-                                    label: Text(status),
-                                    backgroundColor: _statusColor(
-                                      status,
-                                    ).withValues(alpha: 0.14),
-                                  ),
-                                  const SizedBox(width: 6),
-                                  Chip(
-                                    label: Text(
-                                      item['aiScore'] != null
-                                          ? 'AI: $aiStatus (${item['aiScore']})'
-                                          : 'AI: $aiStatus',
-                                    ),
-                                    backgroundColor: _aiStatusColor(
-                                      aiStatus,
-                                    ).withValues(alpha: 0.14),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 8),
-                              _diffRow(
-                                '昵称',
-                                item['oldNickname']?.toString(),
-                                item['newNickname']?.toString(),
-                              ),
-                              const SizedBox(height: 4),
-                              _diffRow(
-                                '简介',
-                                item['oldBio']?.toString(),
-                                item['newBio']?.toString(),
-                              ),
-                              if (hasPendingAvatar ||
-                                  (oldAvatar != null &&
-                                      oldAvatar.isNotEmpty)) ...[
-                                const SizedBox(height: 10),
-                                Row(
-                                  children: [
-                                    if (oldAvatar != null &&
-                                        oldAvatar.isNotEmpty) ...[
-                                      Column(
-                                        children: [
-                                          const Text(
-                                            '旧头像',
-                                            style: TextStyle(fontSize: 11),
-                                          ),
-                                          const SizedBox(height: 4),
-                                          ClipRRect(
-                                            borderRadius: BorderRadius.circular(
-                                              8,
-                                            ),
-                                            child: Image.network(
-                                              widget.api.normalizeUrl(
-                                                oldAvatar,
-                                              ),
-                                              width: 64,
-                                              height: 64,
-                                              fit: BoxFit.cover,
-                                              errorBuilder: (_, _, _) =>
-                                                  const Icon(
-                                                    Icons.broken_image,
-                                                    size: 40,
-                                                  ),
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                      const Padding(
-                                        padding: EdgeInsets.symmetric(
-                                          horizontal: 12,
+                                  Row(
+                                    children: [
+                                      if (isPending)
+                                        Checkbox(
+                                          value: _selectedIds.contains(id),
+                                          onChanged: (v) {
+                                            setState(() {
+                                              if (v == true) {
+                                                _selectedIds.add(id);
+                                              } else {
+                                                _selectedIds.remove(id);
+                                              }
+                                            });
+                                          },
                                         ),
-                                        child: Icon(Icons.arrow_forward),
+                                      if (pinned) ...[
+                                        const AdminPinnedBadge(),
+                                        const SizedBox(width: 6),
+                                      ],
+                                      Expanded(
+                                        child: Text(
+                                          '${item['username'] ?? ''} (${item['email'] ?? '-'}) · #$id',
+                                          style: const TextStyle(
+                                            fontWeight: FontWeight.bold,
+                                          ),
+                                        ),
+                                      ),
+                                      AdminPinButton(
+                                        scope: pinScope,
+                                        itemId: id,
+                                      ),
+                                      const SizedBox(width: 4),
+                                      Chip(
+                                        label: Text(status),
+                                        backgroundColor: _statusColor(
+                                          status,
+                                        ).withValues(alpha: 0.14),
+                                      ),
+                                      const SizedBox(width: 6),
+                                      Chip(
+                                        label: Text(
+                                          item['aiScore'] != null
+                                              ? 'AI: $aiStatus (${item['aiScore']})'
+                                              : 'AI: $aiStatus',
+                                        ),
+                                        backgroundColor: _aiStatusColor(
+                                          aiStatus,
+                                        ).withValues(alpha: 0.14),
                                       ),
                                     ],
-                                    if (hasPendingAvatar)
-                                      Column(
-                                        children: [
-                                          const Text(
-                                            '待审新头像',
-                                            style: TextStyle(fontSize: 11),
-                                          ),
-                                          const SizedBox(height: 4),
-                                          FutureBuilder<Uint8List?>(
-                                            future: _pendingAvatarFuture(id),
-                                            builder: (context, snapshot) {
-                                              if (snapshot.connectionState ==
-                                                  ConnectionState.waiting) {
-                                                return const SizedBox(
-                                                  width: 64,
-                                                  height: 64,
-                                                  child: Center(
-                                                    child:
-                                                        CircularProgressIndicator(
-                                                          strokeWidth: 2,
-                                                        ),
-                                                  ),
-                                                );
-                                              }
-                                              final bytes = snapshot.data;
-                                              if (bytes == null) {
-                                                return const Icon(
-                                                  Icons.broken_image,
-                                                  size: 40,
-                                                );
-                                              }
-                                              return ClipRRect(
+                                  ),
+                                  const SizedBox(height: 8),
+                                  _diffRow(
+                                    '昵称',
+                                    item['oldNickname']?.toString(),
+                                    item['newNickname']?.toString(),
+                                  ),
+                                  const SizedBox(height: 4),
+                                  _diffRow(
+                                    '简介',
+                                    item['oldBio']?.toString(),
+                                    item['newBio']?.toString(),
+                                  ),
+                                  if (hasPendingAvatar ||
+                                      (oldAvatar != null &&
+                                          oldAvatar.isNotEmpty)) ...[
+                                    const SizedBox(height: 10),
+                                    Row(
+                                      children: [
+                                        if (oldAvatar != null &&
+                                            oldAvatar.isNotEmpty) ...[
+                                          Column(
+                                            children: [
+                                              const Text(
+                                                '旧头像',
+                                                style: TextStyle(fontSize: 11),
+                                              ),
+                                              const SizedBox(height: 4),
+                                              ClipRRect(
                                                 borderRadius:
                                                     BorderRadius.circular(8),
-                                                child: Image.memory(
-                                                  bytes,
+                                                child: Image.network(
+                                                  widget.api.normalizeUrl(
+                                                    oldAvatar,
+                                                  ),
                                                   width: 64,
                                                   height: 64,
                                                   fit: BoxFit.cover,
+                                                  errorBuilder: (_, _, _) =>
+                                                      const Icon(
+                                                        Icons.broken_image,
+                                                        size: 40,
+                                                      ),
                                                 ),
-                                              );
-                                            },
+                                              ),
+                                            ],
+                                          ),
+                                          const Padding(
+                                            padding: EdgeInsets.symmetric(
+                                              horizontal: 12,
+                                            ),
+                                            child: Icon(Icons.arrow_forward),
                                           ),
                                         ],
-                                      ),
+                                        if (hasPendingAvatar)
+                                          Column(
+                                            children: [
+                                              const Text(
+                                                '待审新头像',
+                                                style: TextStyle(fontSize: 11),
+                                              ),
+                                              const SizedBox(height: 4),
+                                              FutureBuilder<Uint8List?>(
+                                                future: _pendingAvatarFuture(
+                                                  id,
+                                                ),
+                                                builder: (context, snapshot) {
+                                                  if (snapshot
+                                                          .connectionState ==
+                                                      ConnectionState.waiting) {
+                                                    return const SizedBox(
+                                                      width: 64,
+                                                      height: 64,
+                                                      child: Center(
+                                                        child:
+                                                            CircularProgressIndicator(
+                                                              strokeWidth: 2,
+                                                            ),
+                                                      ),
+                                                    );
+                                                  }
+                                                  final bytes = snapshot.data;
+                                                  if (bytes == null) {
+                                                    return const Icon(
+                                                      Icons.broken_image,
+                                                      size: 40,
+                                                    );
+                                                  }
+                                                  return ClipRRect(
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                          8,
+                                                        ),
+                                                    child: Image.memory(
+                                                      bytes,
+                                                      width: 64,
+                                                      height: 64,
+                                                      fit: BoxFit.cover,
+                                                    ),
+                                                  );
+                                                },
+                                              ),
+                                            ],
+                                          ),
+                                      ],
+                                    ),
                                   ],
-                                ),
-                              ],
-                              if (item['aiReason'] != null &&
-                                  item['aiReason'].toString().isNotEmpty) ...[
-                                const SizedBox(height: 8),
-                                Text(
-                                  'AI 审核说明：${item['aiReason']}',
-                                  style: const TextStyle(fontSize: 12),
-                                ),
-                              ],
-                              if (item['reviewNote'] != null &&
-                                  item['reviewNote'].toString().isNotEmpty) ...[
-                                const SizedBox(height: 4),
-                                Text(
-                                  '审核备注：${item['reviewNote']}',
-                                  style: const TextStyle(fontSize: 12),
-                                ),
-                              ],
-                              if (isPending) ...[
-                                const SizedBox(height: 10),
-                                Wrap(
-                                  spacing: 8,
-                                  children: [
-                                    FilledButton.icon(
-                                      onPressed: _busy
-                                          ? null
-                                          : () => _approve(id),
-                                      icon: const Icon(Icons.check, size: 16),
-                                      label: const Text('通过'),
-                                    ),
-                                    OutlinedButton.icon(
-                                      onPressed: _busy
-                                          ? null
-                                          : () => _reject(id),
-                                      icon: const Icon(Icons.close, size: 16),
-                                      label: const Text('驳回'),
-                                    ),
-                                    TextButton.icon(
-                                      onPressed: _busy
-                                          ? null
-                                          : () => _reAuditAi(id),
-                                      icon: const Icon(
-                                        Icons.auto_awesome,
-                                        size: 16,
-                                      ),
-                                      label: const Text('重新 AI 审核'),
+                                  if (item['aiReason'] != null &&
+                                      item['aiReason']
+                                          .toString()
+                                          .isNotEmpty) ...[
+                                    const SizedBox(height: 8),
+                                    Text(
+                                      'AI 审核说明：${item['aiReason']}',
+                                      style: const TextStyle(fontSize: 12),
                                     ),
                                   ],
-                                ),
-                              ],
-                            ],
-                          ),
-                        ),
+                                  if (item['reviewNote'] != null &&
+                                      item['reviewNote']
+                                          .toString()
+                                          .isNotEmpty) ...[
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      '审核备注：${item['reviewNote']}',
+                                      style: const TextStyle(fontSize: 12),
+                                    ),
+                                  ],
+                                  if (isPending) ...[
+                                    const SizedBox(height: 10),
+                                    Wrap(
+                                      spacing: 8,
+                                      children: [
+                                        FilledButton.icon(
+                                          onPressed: _busy
+                                              ? null
+                                              : () => _approve(id),
+                                          icon: const Icon(
+                                            Icons.check,
+                                            size: 16,
+                                          ),
+                                          label: const Text('通过'),
+                                        ),
+                                        OutlinedButton.icon(
+                                          onPressed: _busy
+                                              ? null
+                                              : () => _reject(id),
+                                          icon: const Icon(
+                                            Icons.close,
+                                            size: 16,
+                                          ),
+                                          label: const Text('驳回'),
+                                        ),
+                                        TextButton.icon(
+                                          onPressed: _busy
+                                              ? null
+                                              : () => _reAuditAi(id),
+                                          icon: const Icon(
+                                            Icons.auto_awesome,
+                                            size: 16,
+                                          ),
+                                          label: const Text('重新 AI 审核'),
+                                        ),
+                                      ],
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
+                          );
+                        },
                       );
                     },
                   ),
           ),
-          PaginationBar(
-            controller: _pagination,
-            onPageChanged: (_) => _load(),
-          ),
+          PaginationBar(controller: _pagination, onPageChanged: (_) => _load()),
         ],
       ),
     );

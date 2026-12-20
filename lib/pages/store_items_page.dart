@@ -160,118 +160,139 @@ class _StoreItemsPageState extends State<StoreItemsPage> {
                 : items.isEmpty
                 ? Center(child: Text(t(context, 'no_items')))
                 : Card(
-                    child: ListView.separated(
-                      physics: const BouncingScrollPhysics(),
-                      itemCount: items.length,
-                      separatorBuilder: (context, index) =>
-                          const Divider(height: 1),
-                      itemBuilder: (context, index) {
-                        final item = items[index];
-                        final color =
-                            item.rarity != null && item.rarity!.startsWith('#')
-                            ? Color(
-                                int.parse(
-                                      item.rarity!.substring(1),
-                                      radix: 16,
-                                    ) +
-                                    0xFF000000,
-                              )
-                            : Colors.grey;
+                    child: AdminPinScopeBuilder(
+                      builder: (context) {
+                        const pinScope = 'store_items';
+                        final displayItems = AdminLocalPinStore.instance
+                            .sortWithPinned(pinScope, items, (it) => it.id);
+                        return ListView.separated(
+                          physics: const BouncingScrollPhysics(),
+                          itemCount: displayItems.length,
+                          separatorBuilder: (context, index) =>
+                              const Divider(height: 1),
+                          itemBuilder: (context, index) {
+                            final item = displayItems[index];
+                            final pinned = AdminLocalPinStore.instance.isPinned(
+                              pinScope,
+                              item.id,
+                            );
+                            final color =
+                                item.rarity != null &&
+                                    item.rarity!.startsWith('#')
+                                ? Color(
+                                    int.parse(
+                                          item.rarity!.substring(1),
+                                          radix: 16,
+                                        ) +
+                                        0xFF000000,
+                                  )
+                                : Colors.grey;
 
-                        return ListTile(
-                          leading: Container(
-                            width: 40,
-                            height: 40,
-                            decoration: BoxDecoration(
-                              color: color.withAlpha(51), // ~0.2 * 255
-                              borderRadius: BorderRadius.circular(8),
-                              border: Border.all(
-                                color: color.withAlpha(128),
-                              ), // ~0.5 * 255
-                            ),
-                            child: Center(
-                              child: Icon(
-                                Icons.inventory_2,
-                                color: color,
-                                size: 20,
-                              ),
-                            ),
-                          ),
-                          title: Row(
-                            children: [
-                              Text(
-                                item.name,
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 6,
-                                  vertical: 2,
-                                ),
+                            return ListTile(
+                              leading: Container(
+                                width: 40,
+                                height: 40,
                                 decoration: BoxDecoration(
-                                  color: item.status == 1
-                                      ? Colors.green.shade50
-                                      : Colors.red.shade50,
-                                  borderRadius: BorderRadius.circular(10),
+                                  color: color.withAlpha(51), // ~0.2 * 255
+                                  borderRadius: BorderRadius.circular(8),
+                                  border: Border.all(
+                                    color: color.withAlpha(128),
+                                  ), // ~0.5 * 255
                                 ),
-                                child: Text(
-                                  item.status == 1
-                                      ? t(context, 'on_sale')
-                                      : t(context, 'off_sale'),
-                                  style: TextStyle(
-                                    color: item.status == 1
-                                        ? Colors.green.shade700
-                                        : Colors.red.shade700,
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w500,
+                                child: Center(
+                                  child: Icon(
+                                    Icons.inventory_2,
+                                    color: color,
+                                    size: 20,
                                   ),
                                 ),
                               ),
-                              const SizedBox(width: 8),
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 6,
-                                  vertical: 2,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: Colors.blue.shade50,
-                                  borderRadius: BorderRadius.circular(10),
-                                ),
-                                child: Text(
-                                  '${item.price} ${t(context, 'points')}',
-                                  style: TextStyle(
-                                    color: Colors.blue.shade700,
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w500,
+                              title: Row(
+                                children: [
+                                  if (pinned) ...[
+                                    const AdminPinnedBadge(),
+                                    const SizedBox(width: 6),
+                                  ],
+                                  Text(
+                                    item.name,
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                    ),
                                   ),
-                                ),
+                                  const SizedBox(width: 8),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 6,
+                                      vertical: 2,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: item.status == 1
+                                          ? Colors.green.shade50
+                                          : Colors.red.shade50,
+                                      borderRadius: BorderRadius.circular(10),
+                                    ),
+                                    child: Text(
+                                      item.status == 1
+                                          ? t(context, 'on_sale')
+                                          : t(context, 'off_sale'),
+                                      style: TextStyle(
+                                        color: item.status == 1
+                                            ? Colors.green.shade700
+                                            : Colors.red.shade700,
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w500,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 6,
+                                      vertical: 2,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: Colors.blue.shade50,
+                                      borderRadius: BorderRadius.circular(10),
+                                    ),
+                                    child: Text(
+                                      '${item.price} ${t(context, 'points')}',
+                                      style: TextStyle(
+                                        color: Colors.blue.shade700,
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w500,
+                                      ),
+                                    ),
+                                  ),
+                                ],
                               ),
-                            ],
-                          ),
-                          subtitle: Text(
-                            '${item.type ?? 'item'} · ${item.width}×${item.height} 格 · ${item.stackable ? '可堆叠 ×${item.maxStackSize}' : '不可堆叠'}\n${item.description ?? t(context, 'no_description')}',
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          trailing: Wrap(
-                            spacing: 8,
-                            children: [
-                              TextButton(
-                                onPressed: () => _editItem(item),
-                                child: Text(t(context, 'edit')),
+                              subtitle: Text(
+                                '${item.type ?? 'item'} · ${item.width}×${item.height} 格 · ${item.stackable ? '可堆叠 ×${item.maxStackSize}' : '不可堆叠'}\n${item.description ?? t(context, 'no_description')}',
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
                               ),
-                              TextButton(
-                                onPressed: () => _deleteItem(item),
-                                style: TextButton.styleFrom(
-                                  foregroundColor: Colors.red,
-                                ),
-                                child: Text(t(context, 'delete')),
+                              trailing: Wrap(
+                                spacing: 4,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: [
+                                  AdminPinButton(
+                                    scope: pinScope,
+                                    itemId: item.id,
+                                  ),
+                                  TextButton(
+                                    onPressed: () => _editItem(item),
+                                    child: Text(t(context, 'edit')),
+                                  ),
+                                  TextButton(
+                                    onPressed: () => _deleteItem(item),
+                                    style: TextButton.styleFrom(
+                                      foregroundColor: Colors.red,
+                                    ),
+                                    child: Text(t(context, 'delete')),
+                                  ),
+                                ],
                               ),
-                            ],
-                          ),
+                            );
+                          },
                         );
                       },
                     ),

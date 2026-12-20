@@ -1002,106 +1002,130 @@ class _StorageClassesPageState extends State<StorageClassesPage> {
     if (providers.isEmpty) {
       return const Center(child: Text('暂无存储类配置'));
     }
-    return ListView.builder(
-      itemCount: providers.length,
-      itemBuilder: (context, index) {
-        final provider = providers[index];
-        return Card(
-          margin: const EdgeInsets.only(bottom: 8),
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
+    const pinScope = 'storage_classes';
+    return AdminPinScopeBuilder(
+      builder: (context) {
+        final displayProviders = AdminLocalPinStore.instance.sortWithPinned(
+          pinScope,
+          providers,
+          (p) => p.id ?? p.name,
+        );
+        return ListView.builder(
+          itemCount: displayProviders.length,
+          itemBuilder: (context, index) {
+            final provider = displayProviders[index];
+            final pinId = provider.id ?? provider.name;
+            final pinned = AdminLocalPinStore.instance.isPinned(
+              pinScope,
+              pinId,
+            );
+            return Card(
+              margin: const EdgeInsets.only(bottom: 8),
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      provider.displayName,
-                      style: const TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.bold,
-                      ),
+                    Row(
+                      children: [
+                        if (pinned) ...[
+                          const AdminPinnedBadge(),
+                          const SizedBox(width: 6),
+                        ],
+                        Text(
+                          provider.displayName,
+                          style: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        if (provider.isPrimary)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Colors.blue.shade100,
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                            child: const Text(
+                              '主存储',
+                              style: TextStyle(
+                                color: Colors.blue,
+                                fontSize: 12,
+                              ),
+                            ),
+                          ),
+                        const Spacer(),
+                        AdminPinButton(scope: pinScope, itemId: pinId),
+                        const SizedBox(width: 4),
+                        Chip(
+                          label: Text(provider.providerTypeText),
+                          backgroundColor: provider.isEnabled
+                              ? Colors.green.shade50
+                              : Colors.grey.shade200,
+                        ),
+                      ],
                     ),
-                    const SizedBox(width: 8),
-                    if (provider.isPrimary)
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 2,
-                        ),
-                        decoration: BoxDecoration(
-                          color: Colors.blue.shade100,
-                          borderRadius: BorderRadius.circular(4),
-                        ),
-                        child: const Text(
-                          '主存储',
-                          style: TextStyle(color: Colors.blue, fontSize: 12),
-                        ),
+                    const SizedBox(height: 8),
+                    Text('名称: ${provider.name}'),
+                    if (provider.contentRegions.isNotEmpty)
+                      Text(
+                        '内容区域: ${_buildRegionDisplayText(provider.contentRegions)}',
                       ),
-                    const Spacer(),
-                    Chip(
-                      label: Text(provider.providerTypeText),
-                      backgroundColor: provider.isEnabled
-                          ? Colors.green.shade50
-                          : Colors.grey.shade200,
+                    if (provider.excludedContentRegions.isNotEmpty)
+                      Text(
+                        '排异区域: ${_buildRegionDisplayText(provider.excludedContentRegions)}',
+                      ),
+                    if (provider.allowEncryptedBackup) const Text('排异区域允许加密备份'),
+                    if (provider.serviceRegion != null &&
+                        provider.serviceRegion!.isNotEmpty)
+                      Text('存储服务区域: ${provider.serviceRegion!}'),
+                    if (provider.role != null && provider.role!.isNotEmpty)
+                      Text('角色: ${provider.roleText}'),
+                    if (provider.supportedTypes != null &&
+                        provider.supportedTypes!.isNotEmpty)
+                      Text('支持类型: ${provider.supportedTypes}'),
+                    if (provider.cdnEnabled == true)
+                      Text('CDN: ${provider.cdnDomain ?? '未配置域名'}'),
+                    Text('优先级: ${provider.priority ?? 0}'),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        OutlinedButton.icon(
+                          onPressed: () {
+                            if (provider.name.isNotEmpty) {
+                              _testProvider(provider.name);
+                            }
+                          },
+                          icon: const Icon(Icons.wifi_find),
+                          label: const Text('测试连接'),
+                        ),
+                        const SizedBox(width: 8),
+                        OutlinedButton.icon(
+                          onPressed: () => _showEditDialog(provider),
+                          icon: const Icon(Icons.edit),
+                          label: const Text('编辑'),
+                        ),
+                        const SizedBox(width: 8),
+                        if (provider.id != null)
+                          OutlinedButton.icon(
+                            onPressed: () => _deleteProvider(provider),
+                            icon: const Icon(Icons.delete, color: Colors.red),
+                            label: const Text(
+                              '删除',
+                              style: TextStyle(color: Colors.red),
+                            ),
+                          ),
+                      ],
                     ),
                   ],
                 ),
-                const SizedBox(height: 8),
-                Text('名称: ${provider.name}'),
-                if (provider.contentRegions.isNotEmpty)
-                  Text(
-                    '内容区域: ${_buildRegionDisplayText(provider.contentRegions)}',
-                  ),
-                if (provider.excludedContentRegions.isNotEmpty)
-                  Text(
-                    '排异区域: ${_buildRegionDisplayText(provider.excludedContentRegions)}',
-                  ),
-                if (provider.allowEncryptedBackup) const Text('排异区域允许加密备份'),
-                if (provider.serviceRegion != null &&
-                    provider.serviceRegion!.isNotEmpty)
-                  Text('存储服务区域: ${provider.serviceRegion!}'),
-                if (provider.role != null && provider.role!.isNotEmpty)
-                  Text('角色: ${provider.roleText}'),
-                if (provider.supportedTypes != null &&
-                    provider.supportedTypes!.isNotEmpty)
-                  Text('支持类型: ${provider.supportedTypes}'),
-                if (provider.cdnEnabled == true)
-                  Text('CDN: ${provider.cdnDomain ?? '未配置域名'}'),
-                Text('优先级: ${provider.priority ?? 0}'),
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    OutlinedButton.icon(
-                      onPressed: () {
-                        if (provider.name.isNotEmpty) {
-                          _testProvider(provider.name);
-                        }
-                      },
-                      icon: const Icon(Icons.wifi_find),
-                      label: const Text('测试连接'),
-                    ),
-                    const SizedBox(width: 8),
-                    OutlinedButton.icon(
-                      onPressed: () => _showEditDialog(provider),
-                      icon: const Icon(Icons.edit),
-                      label: const Text('编辑'),
-                    ),
-                    const SizedBox(width: 8),
-                    if (provider.id != null)
-                      OutlinedButton.icon(
-                        onPressed: () => _deleteProvider(provider),
-                        icon: const Icon(Icons.delete, color: Colors.red),
-                        label: const Text(
-                          '删除',
-                          style: TextStyle(color: Colors.red),
-                        ),
-                      ),
-                  ],
-                ),
-              ],
-            ),
-          ),
+              ),
+            );
+          },
         );
       },
     );

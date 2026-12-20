@@ -151,7 +151,13 @@ enum Model3dInsertMode {
   normalLink,
 }
 
-const Set<String> _supported3dModelExtensions = {'glb', 'gltf', 'obj', 'stl', '3mf'};
+const Set<String> _supported3dModelExtensions = {
+  'glb',
+  'gltf',
+  'obj',
+  'stl',
+  '3mf',
+};
 
 /// Returns `true` when [nameOrUrl] has a supported 3D model extension.
 bool is3dModelFileName(String? nameOrUrl) {
@@ -320,6 +326,13 @@ class MarkdownSyntaxController extends TextEditingController {
     TextStyle? style,
     required bool withComposing,
   }) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final linkColor = isDark
+        ? const Color(0xFF60A5FA)
+        : const Color(0xFF1D4ED8);
+    final underlineColor = isDark
+        ? const Color(0xFF93C5FD)
+        : const Color(0xFF3B82F6);
     final List<InlineSpan> spans = [];
     int lastMatchEnd = 0;
 
@@ -338,9 +351,9 @@ class MarkdownSyntaxController extends TextEditingController {
           text: match.group(0),
           // Style only — no recognizer attached here
           style: style?.copyWith(
-            color: Colors.blue.shade600,
+            color: linkColor,
             decoration: TextDecoration.underline,
-            decorationColor: Colors.blue.shade400,
+            decorationColor: underlineColor,
           ),
         ),
       );
@@ -628,7 +641,10 @@ class _MarkdownPlusEditorState extends State<MarkdownPlusEditor>
                     const SnackBar(content: Text('已删除无引用文章外链')),
                   );
                 },
-                child: const Text('删除', style: TextStyle(color: Colors.red)),
+                child: Text(
+                  '删除',
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                ),
               ),
             if (link != null)
               TextButton(
@@ -1877,7 +1893,9 @@ class _MarkdownPlusEditorState extends State<MarkdownPlusEditor>
                       const SizedBox(height: 8),
                       Container(
                         decoration: BoxDecoration(
-                          border: Border.all(color: Colors.grey.shade300),
+                          border: Border.all(
+                            color: Theme.of(context).colorScheme.outlineVariant,
+                          ),
                           borderRadius: BorderRadius.circular(8),
                         ),
                         child: Column(
@@ -2657,6 +2675,9 @@ class _MarkdownPlusEditorState extends State<MarkdownPlusEditor>
   }
 
   Widget _buildHintItem(String title, String syntax) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
     return Padding(
       padding: const EdgeInsets.only(bottom: 16),
       child: Column(
@@ -2664,20 +2685,30 @@ class _MarkdownPlusEditorState extends State<MarkdownPlusEditor>
         children: [
           Text(
             title,
-            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+            style: TextStyle(
+              fontWeight: FontWeight.bold,
+              fontSize: 14,
+              color: colorScheme.onSurface,
+            ),
           ),
           const SizedBox(height: 4),
           Container(
             width: double.infinity,
             padding: const EdgeInsets.all(8),
             decoration: BoxDecoration(
-              color: Colors.grey.shade100,
+              color: isDark
+                  ? colorScheme.surfaceContainerHighest.withValues(alpha: 0.5)
+                  : colorScheme.surfaceContainerLow,
               borderRadius: BorderRadius.circular(4),
-              border: Border.all(color: Colors.grey.shade300),
+              border: Border.all(color: colorScheme.outlineVariant),
             ),
             child: SelectableText(
               syntax,
-              style: const TextStyle(fontFamily: 'monospace', fontSize: 13),
+              style: TextStyle(
+                fontFamily: 'monospace',
+                fontSize: 13,
+                color: colorScheme.onSurface,
+              ),
             ),
           ),
         ],
@@ -2794,17 +2825,29 @@ class _MarkdownPlusEditorState extends State<MarkdownPlusEditor>
   }
 
   Widget _buildFileDropOverlay() {
-    final color = Theme.of(context).colorScheme.primary;
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final color = colorScheme.primary;
+    final surfaceBg = (theme.cardTheme.color ?? colorScheme.surface).withValues(
+      alpha: 0.96,
+    );
     return Container(
-      color: color.withValues(alpha: 0.08),
+      color: color.withValues(alpha: 0.1),
       alignment: Alignment.center,
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 24),
         decoration: BoxDecoration(
-          color: Colors.white.withValues(alpha: 0.96),
+          color: surfaceBg,
           borderRadius: BorderRadius.circular(16),
           border: Border.all(color: color, width: 2),
-          boxShadow: const [BoxShadow(color: Colors.black12, blurRadius: 18)],
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(
+                alpha: theme.brightness == Brightness.dark ? 0.35 : 0.12,
+              ),
+              blurRadius: 18,
+            ),
+          ],
         ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -2820,9 +2863,12 @@ class _MarkdownPlusEditorState extends State<MarkdownPlusEditor>
               ),
             ),
             const SizedBox(height: 4),
-            const Text(
+            Text(
               '图片会直接插入，其他文件会以链接形式插入',
-              style: TextStyle(fontSize: 12, color: Colors.black54),
+              style: TextStyle(
+                fontSize: 12,
+                color: colorScheme.onSurfaceVariant,
+              ),
             ),
           ],
         ),
@@ -2857,8 +2903,9 @@ class _MarkdownPlusEditorState extends State<MarkdownPlusEditor>
   }
 
   Widget _buildMobileModeBar() {
+    final theme = Theme.of(context);
     return Container(
-      color: Colors.white,
+      color: theme.cardTheme.color ?? theme.colorScheme.surface,
       padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
       child: SizedBox(
         width: double.infinity,
@@ -2893,8 +2940,11 @@ class _MarkdownPlusEditorState extends State<MarkdownPlusEditor>
 
   Widget _buildEditorSurface() {
     final bool isPhone = AdminBreakpoints.isPhone(context);
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final editorBg = theme.cardTheme.color ?? colorScheme.surface;
     return Container(
-      color: Colors.white,
+      color: editorBg,
       child: Listener(
         onPointerDown: (_) {
           _isPointerDown = true;
@@ -2931,7 +2981,9 @@ class _MarkdownPlusEditorState extends State<MarkdownPlusEditor>
                           child: Text(
                             '开始你的创作...',
                             style: TextStyle(
-                              color: Colors.grey.shade400,
+                              color: colorScheme.onSurfaceVariant.withValues(
+                                alpha: 0.7,
+                              ),
                               fontFamily: 'monospace',
                               fontSize: isPhone ? 14 : 15,
                               height: 1.6,
@@ -2953,14 +3005,14 @@ class _MarkdownPlusEditorState extends State<MarkdownPlusEditor>
                               fontFamily: 'monospace',
                               fontSize: isPhone ? 14 : 15,
                               height: 1.6,
-                              color: Colors.black87,
+                              color: colorScheme.onSurface,
                             ),
-                            cursorColor: Theme.of(context).colorScheme.primary,
+                            cursorColor: colorScheme.primary,
                             cursorOpacityAnimates: true,
-                            selectionColor: Theme.of(
-                              context,
-                            ).colorScheme.primary.withValues(alpha: 0.28),
-                            backgroundCursorColor: Colors.grey,
+                            selectionColor: colorScheme.primary.withValues(
+                              alpha: 0.28,
+                            ),
+                            backgroundCursorColor: colorScheme.outline,
                             maxLines: null,
                             expands: true,
                             scrollController: _editorScrollController,
@@ -2989,13 +3041,15 @@ class _MarkdownPlusEditorState extends State<MarkdownPlusEditor>
 
   Widget _buildPreviewSurface() {
     final isPhone = AdminBreakpoints.isPhone(context);
-    final dark =
-        _previewDark ?? Theme.of(context).brightness == Brightness.dark;
+    final currentTheme = Theme.of(context);
+    final dark = _previewDark ?? currentTheme.brightness == Brightness.dark;
     final colors = ArticlePreviewPalette(dark);
+    final targetBrightness = dark ? Brightness.dark : Brightness.light;
+    final previewTheme = currentTheme.brightness == targetBrightness
+        ? currentTheme
+        : (dark ? AdminTheme.dark() : AdminTheme.light());
     return Theme(
-      data: Theme.of(
-        context,
-      ).copyWith(brightness: dark ? Brightness.dark : Brightness.light),
+      data: previewTheme,
       child: ColoredBox(
         color: colors.background,
         child: Column(
@@ -3057,10 +3111,11 @@ class _MarkdownPlusEditorState extends State<MarkdownPlusEditor>
   }
 
   Widget _buildToolbar() {
+    final theme = Theme.of(context);
     return Container(
       height: 48,
       padding: const EdgeInsets.symmetric(horizontal: 8),
-      color: Colors.white,
+      color: theme.cardTheme.color ?? theme.colorScheme.surface,
       child: ListView(
         scrollDirection: Axis.horizontal,
         children: [
@@ -3469,9 +3524,15 @@ class _MarkdownPlusEditorState extends State<MarkdownPlusEditor>
   }
 
   Widget _buildOutlineSidebar({bool expanded = false}) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
+    final sidebarBg = isDark
+        ? theme.scaffoldBackgroundColor
+        : const Color(0xFFF1F5F9);
     return Container(
       width: expanded ? double.infinity : 200,
-      color: Colors.grey.shade100,
+      color: sidebarBg,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -3481,7 +3542,7 @@ class _MarkdownPlusEditorState extends State<MarkdownPlusEditor>
               '文档大纲',
               style: TextStyle(
                 fontWeight: FontWeight.bold,
-                color: Colors.grey.shade700,
+                color: colorScheme.onSurfaceVariant,
                 fontSize: 12,
               ),
             ),
@@ -3508,7 +3569,7 @@ class _MarkdownPlusEditorState extends State<MarkdownPlusEditor>
                       text,
                       style: TextStyle(
                         fontSize: 13,
-                        color: Colors.grey.shade800,
+                        color: colorScheme.onSurface,
                       ),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
@@ -3526,7 +3587,7 @@ class _MarkdownPlusEditorState extends State<MarkdownPlusEditor>
                 '块统计 (Block Stats)',
                 style: TextStyle(
                   fontWeight: FontWeight.bold,
-                  color: Colors.grey.shade700,
+                  color: colorScheme.onSurfaceVariant,
                   fontSize: 12,
                 ),
               ),
@@ -3547,7 +3608,7 @@ class _MarkdownPlusEditorState extends State<MarkdownPlusEditor>
                           e.key,
                           style: TextStyle(
                             fontSize: 13,
-                            color: Colors.grey.shade800,
+                            color: colorScheme.onSurface,
                           ),
                         ),
                         Container(
@@ -3556,14 +3617,14 @@ class _MarkdownPlusEditorState extends State<MarkdownPlusEditor>
                             vertical: 2,
                           ),
                           decoration: BoxDecoration(
-                            color: Colors.blue.shade50,
+                            color: colorScheme.primaryContainer,
                             borderRadius: BorderRadius.circular(10),
                           ),
                           child: Text(
                             '${e.value}',
                             style: TextStyle(
                               fontSize: 11,
-                              color: Colors.blue.shade700,
+                              color: colorScheme.onPrimaryContainer,
                               fontWeight: FontWeight.bold,
                             ),
                           ),
@@ -3583,7 +3644,7 @@ class _MarkdownPlusEditorState extends State<MarkdownPlusEditor>
                 '内容区块配置',
                 style: TextStyle(
                   fontWeight: FontWeight.bold,
-                  color: Colors.grey.shade700,
+                  color: colorScheme.onSurfaceVariant,
                   fontSize: 12,
                 ),
               ),
@@ -3597,12 +3658,18 @@ class _MarkdownPlusEditorState extends State<MarkdownPlusEditor>
                       block.title != null && block.title!.isNotEmpty
                       ? block.title!
                       : '区块 #${block.lineIndex + 1}';
-                  Color badgeColor = Colors.blue.shade600;
+                  Color badgeColor = isDark
+                      ? const Color(0xFF60A5FA)
+                      : const Color(0xFF1D4ED8);
                   if (block.level == 'quick') {
-                    badgeColor = Colors.green.shade600;
+                    badgeColor = isDark
+                        ? const Color(0xFF34D399)
+                        : const Color(0xFF15803D);
                   }
                   if (block.level == 'detailed') {
-                    badgeColor = Colors.purple.shade600;
+                    badgeColor = isDark
+                        ? const Color(0xFFC084FC)
+                        : const Color(0xFF7E22CE);
                   }
 
                   return InkWell(
@@ -3628,12 +3695,12 @@ class _MarkdownPlusEditorState extends State<MarkdownPlusEditor>
                                       ),
                                       decoration: BoxDecoration(
                                         color: badgeColor.withValues(
-                                          alpha: 0.1,
+                                          alpha: isDark ? 0.16 : 0.1,
                                         ),
                                         borderRadius: BorderRadius.circular(4),
                                         border: Border.all(
                                           color: badgeColor.withValues(
-                                            alpha: 0.3,
+                                            alpha: isDark ? 0.45 : 0.3,
                                           ),
                                         ),
                                       ),
@@ -3655,7 +3722,8 @@ class _MarkdownPlusEditorState extends State<MarkdownPlusEditor>
                                           vertical: 1.5,
                                         ),
                                         decoration: BoxDecoration(
-                                          color: Colors.grey.shade200,
+                                          color: colorScheme
+                                              .surfaceContainerHighest,
                                           borderRadius: BorderRadius.circular(
                                             4,
                                           ),
@@ -3664,7 +3732,7 @@ class _MarkdownPlusEditorState extends State<MarkdownPlusEditor>
                                           block.group!,
                                           style: TextStyle(
                                             fontSize: 9,
-                                            color: Colors.grey.shade700,
+                                            color: colorScheme.onSurfaceVariant,
                                           ),
                                         ),
                                       ),
@@ -3674,9 +3742,10 @@ class _MarkdownPlusEditorState extends State<MarkdownPlusEditor>
                                 const SizedBox(height: 4),
                                 Text(
                                   displayTitle,
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                     fontSize: 12,
                                     fontWeight: FontWeight.w500,
+                                    color: colorScheme.onSurface,
                                   ),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
@@ -3688,7 +3757,7 @@ class _MarkdownPlusEditorState extends State<MarkdownPlusEditor>
                                       '屏蔽区域: ${block.exclude.join(',')}',
                                       style: TextStyle(
                                         fontSize: 10,
-                                        color: Colors.red.shade400,
+                                        color: colorScheme.error,
                                       ),
                                     ),
                                   ),
@@ -3698,7 +3767,7 @@ class _MarkdownPlusEditorState extends State<MarkdownPlusEditor>
                           Icon(
                             Icons.edit_outlined,
                             size: 14,
-                            color: Colors.grey.shade500,
+                            color: colorScheme.onSurfaceVariant,
                           ),
                         ],
                       ),
@@ -3891,7 +3960,7 @@ class _MarkdownBlockWrapperState extends State<MarkdownBlockWrapper>
                         if (loadingProgress == null) return child;
                         return Container(
                           height: 200,
-                          color: Colors.grey.shade100,
+                          color: ArticlePreviewPalette.of(context).input,
                           child: Center(
                             child: CircularProgressIndicator(
                               value: loadingProgress.expectedTotalBytes != null
@@ -3938,11 +4007,15 @@ class _MarkdownBlockWrapperState extends State<MarkdownBlockWrapper>
       items: <PopupMenuEntry<dynamic>>[
         PopupMenuItem(
           onTap: widget.onJumpToSource,
-          child: const Row(
+          child: Row(
             children: [
-              Icon(Icons.code, size: 18, color: Colors.blue),
-              SizedBox(width: 12),
-              Text('跳转到源码行'),
+              Icon(
+                Icons.code,
+                size: 18,
+                color: Theme.of(context).colorScheme.primary,
+              ),
+              const SizedBox(width: 12),
+              const Text('跳转到源码行'),
             ],
           ),
         ),

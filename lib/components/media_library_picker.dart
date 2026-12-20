@@ -37,7 +37,8 @@ class _MediaLibraryPickerState extends State<MediaLibraryPicker> {
       mediaResult = await widget.api.listMedia(page: page, pageSize: 20);
     } catch (e) {
       if (mounted) {
-        AdminFeedback.showSnackBar(context,
+        AdminFeedback.showSnackBar(
+          context,
           SnackBar(content: Text('加载媒体失败: $e')),
         );
       }
@@ -79,26 +80,34 @@ class _MediaLibraryPickerState extends State<MediaLibraryPicker> {
               Text('第 $page 页 / 共 ${mediaResult?.total ?? 0} 条'),
               const Spacer(),
               IconButton(
-                onPressed: page <= 1 ? null : () {
-                  setState(() => page--);
-                  _loadMedia();
-                },
+                onPressed: page <= 1
+                    ? null
+                    : () {
+                        setState(() => page--);
+                        _loadMedia();
+                      },
                 icon: const Icon(Icons.chevron_left),
               ),
               IconButton(
-                onPressed: (mediaResult?.total ?? 0) <= page * 20 ? null : () {
-                  setState(() => page++);
-                  _loadMedia();
-                },
+                onPressed: (mediaResult?.total ?? 0) <= page * 20
+                    ? null
+                    : () {
+                        setState(() => page++);
+                        _loadMedia();
+                      },
                 icon: const Icon(Icons.chevron_right),
               ),
               const SizedBox(width: 8),
               FilledButton(
-                onPressed: selectedItems.isEmpty ? null : () {
-                  widget.onSelected?.call(selectedItems);
-                  Navigator.of(context).pop(selectedItems);
-                },
-                child: Text(widget.multiSelect ? '选择 (${selectedItems.length})' : '确定选择'),
+                onPressed: selectedItems.isEmpty
+                    ? null
+                    : () {
+                        widget.onSelected?.call(selectedItems);
+                        Navigator.of(context).pop(selectedItems);
+                      },
+                child: Text(
+                  widget.multiSelect ? '选择 (${selectedItems.length})' : '确定选择',
+                ),
               ),
             ],
           ),
@@ -132,7 +141,9 @@ class _MediaLibraryPickerState extends State<MediaLibraryPicker> {
           child: Container(
             decoration: BoxDecoration(
               border: Border.all(
-                color: isSelected ? Theme.of(context).primaryColor : Colors.grey.shade300,
+                color: isSelected
+                    ? Theme.of(context).colorScheme.primary
+                    : Theme.of(context).colorScheme.outlineVariant,
                 width: isSelected ? 3 : 1,
               ),
               borderRadius: BorderRadius.circular(8),
@@ -159,8 +170,12 @@ class _MediaLibraryPickerState extends State<MediaLibraryPicker> {
                     right: 4,
                     child: CircleAvatar(
                       radius: 12,
-                      backgroundColor: Theme.of(context).primaryColor,
-                      child: const Icon(Icons.check, size: 16, color: Colors.white),
+                      backgroundColor: Theme.of(context).colorScheme.primary,
+                      child: Icon(
+                        Icons.check,
+                        size: 16,
+                        color: Theme.of(context).colorScheme.onPrimary,
+                      ),
                     ),
                   ),
                 Positioned(
@@ -168,7 +183,10 @@ class _MediaLibraryPickerState extends State<MediaLibraryPicker> {
                   left: 0,
                   right: 0,
                   child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 4,
+                      vertical: 2,
+                    ),
                     color: Colors.black54,
                     child: Text(
                       item.fileName,

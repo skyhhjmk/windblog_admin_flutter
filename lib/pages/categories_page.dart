@@ -69,10 +69,7 @@ class _CategoriesPageState extends State<CategoriesPage> {
   Future<void> _createCategory() async {
     final result = await showDialog<CategoryCreateRequest>(
       context: context,
-      builder: (context) =>
-          _CategoryEditDialog(
-            categories: categories,
-          ),
+      builder: (context) => _CategoryEditDialog(categories: categories),
     );
     if (result == null) return;
 
@@ -96,11 +93,10 @@ class _CategoriesPageState extends State<CategoriesPage> {
   Future<void> _editCategory(CategoryItem category) async {
     final result = await showDialog<CategoryUpdateRequest>(
       context: context,
-      builder: (context) =>
-          _CategoryEditDialog(
-            category: category,
-            categories: categories.where((c) => c.id != category.id).toList(),
-          ),
+      builder: (context) => _CategoryEditDialog(
+        category: category,
+        categories: categories.where((c) => c.id != category.id).toList(),
+      ),
     );
     if (result == null) return;
 
@@ -124,22 +120,25 @@ class _CategoriesPageState extends State<CategoriesPage> {
   Future<void> _deleteCategory(CategoryItem category) async {
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (context) =>
-          AlertDialog(
-            title: Text(t(context, 'confirm_delete')),
-            content: Text(t(context, 'confirm_delete_category').replaceAll(
-                '%s', category.displayName)),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(context, false),
-                child: Text(t(context, 'cancel')),
-              ),
-              FilledButton(
-                onPressed: () => Navigator.pop(context, true),
-                child: Text(t(context, 'delete')),
-              ),
-            ],
+      builder: (context) => AlertDialog(
+        title: Text(t(context, 'confirm_delete')),
+        content: Text(
+          t(
+            context,
+            'confirm_delete_category',
+          ).replaceAll('%s', category.displayName),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: Text(t(context, 'cancel')),
           ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(t(context, 'delete')),
+          ),
+        ],
+      ),
     );
     if (confirmed != true) return;
 
@@ -176,7 +175,8 @@ class _CategoriesPageState extends State<CategoriesPage> {
         await widget.api.reScanCategories();
         await _loadCategories();
         if (mounted) {
-          AdminFeedback.showSnackBar(context,
+          AdminFeedback.showSnackBar(
+            context,
             SnackBar(content: Text(successMessage)),
           );
         }
@@ -231,9 +231,16 @@ class _CategoriesPageState extends State<CategoriesPage> {
     return categories.where((c) => c.parentId == parentId).toList();
   }
 
+  static const String _pinScope = 'categories';
+
   Widget _buildCategoryTree(CategoryItem category, int depth) {
-    final children = _getChildren(category.id);
+    final children = AdminLocalPinStore.instance.sortWithPinned(
+      _pinScope,
+      _getChildren(category.id),
+      (c) => c.id,
+    );
     final indent = depth * 24.0;
+    final pinned = AdminLocalPinStore.instance.isPinned(_pinScope, category.id);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -246,6 +253,10 @@ class _CategoriesPageState extends State<CategoriesPage> {
           ),
           title: Row(
             children: [
+              if (pinned) ...[
+                const AdminPinnedBadge(),
+                const SizedBox(width: 6),
+              ],
               Text(category.displayName),
               const SizedBox(width: 8),
               Container(
@@ -271,8 +282,10 @@ class _CategoriesPageState extends State<CategoriesPage> {
           ),
           subtitle: Text('${category.slug} · ${category.path}'),
           trailing: Wrap(
-            spacing: 8,
+            spacing: 4,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
+              AdminPinButton(scope: _pinScope, itemId: category.id),
               TextButton(
                 onPressed: () => _editCategory(category),
                 child: Text(t(context, 'edit')),
@@ -327,15 +340,25 @@ class _CategoriesPageState extends State<CategoriesPage> {
                 : rootCategories.isEmpty
                 ? Center(child: Text(t(context, 'no_categories')))
                 : Card(
-                    child: SingleChildScrollView(
-                      physics: const BouncingScrollPhysics(),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: _pagination
-                            .slice(rootCategories)
-                            .map((cat) => _buildCategoryTree(cat, 0))
-                            .toList(),
-                      ),
+                    child: AdminPinScopeBuilder(
+                      builder: (context) {
+                        final sortedRoots = AdminLocalPinStore.instance
+                            .sortWithPinned(
+                              _pinScope,
+                              rootCategories,
+                              (cat) => cat.id,
+                            );
+                        return SingleChildScrollView(
+                          physics: const BouncingScrollPhysics(),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: _pagination
+                                .slice(sortedRoots)
+                                .map((cat) => _buildCategoryTree(cat, 0))
+                                .toList(),
+                          ),
+                        );
+                      },
                     ),
                   ),
           ),
@@ -351,10 +374,7 @@ class _CategoriesPageState extends State<CategoriesPage> {
 }
 
 class _CategoryEditDialog extends StatefulWidget {
-  const _CategoryEditDialog({
-    this.category,
-    required this.categories,
-  });
+  const _CategoryEditDialog({this.category, required this.categories});
 
   final CategoryItem? category;
   final List<CategoryItem> categories;
@@ -375,9 +395,7 @@ class _CategoryEditDialogState extends State<_CategoryEditDialog> {
     final cat = widget.category;
     slugCtrl = TextEditingController(text: cat?.slug ?? '');
     nameCtrl = TextEditingController(text: cat?.zhName ?? '');
-    descCtrl = TextEditingController(
-      text: cat?.zhDescription ?? '',
-    );
+    descCtrl = TextEditingController(text: cat?.zhDescription ?? '');
     parentId = cat?.parentId;
   }
 
@@ -395,7 +413,8 @@ class _CategoryEditDialogState extends State<_CategoryEditDialog> {
 
     return AlertDialog(
       title: Text(
-          isEdit ? t(context, 'edit_category') : t(context, 'create_category')),
+        isEdit ? t(context, 'edit_category') : t(context, 'create_category'),
+      ),
       content: SizedBox(
         width: 400,
         child: Column(
@@ -408,9 +427,10 @@ class _CategoryEditDialogState extends State<_CategoryEditDialog> {
                 suffixIcon: IconButton(
                   icon: const Icon(Icons.autorenew),
                   onPressed: () {
-                    final text = nameCtrl.text.toLowerCase().replaceAll(
-                        RegExp(r'[^a-z0-9]+'), '-').replaceAll(
-                        RegExp(r'^-+|-+$'), '');
+                    final text = nameCtrl.text
+                        .toLowerCase()
+                        .replaceAll(RegExp(r'[^a-z0-9]+'), '-')
+                        .replaceAll(RegExp(r'^-+|-+$'), '');
                     slugCtrl.text = text;
                   },
                   tooltip: t(context, 'auto_generate_tooltip'),
@@ -433,17 +453,19 @@ class _CategoryEditDialogState extends State<_CategoryEditDialog> {
             DropdownButtonFormField<int?>(
               initialValue: parentId,
               decoration: InputDecoration(
-                  labelText: t(context, 'parent_category')),
+                labelText: t(context, 'parent_category'),
+              ),
               items: [
                 DropdownMenuItem(
                   value: null,
                   child: Text(t(context, 'no_parent')),
                 ),
-                ...widget.categories.map((cat) =>
-                    DropdownMenuItem(
-                      value: cat.id,
-                      child: Text(cat.displayName),
-                    )),
+                ...widget.categories.map(
+                  (cat) => DropdownMenuItem(
+                    value: cat.id,
+                    child: Text(cat.displayName),
+                  ),
+                ),
               ],
               onChanged: (v) => setState(() => parentId = v),
             ),
@@ -463,25 +485,21 @@ class _CategoryEditDialogState extends State<_CategoryEditDialog> {
 
             final request = isEdit
                 ? CategoryUpdateRequest(
-              slug: slug,
-              name: {'zh-cn': name},
-              description: descCtrl.text
-                  .trim()
-                  .isEmpty
-                  ? null
-                  : {'zh-cn': descCtrl.text.trim()},
-              parentId: parentId,
-            )
+                    slug: slug,
+                    name: {'zh-cn': name},
+                    description: descCtrl.text.trim().isEmpty
+                        ? null
+                        : {'zh-cn': descCtrl.text.trim()},
+                    parentId: parentId,
+                  )
                 : CategoryCreateRequest(
-              slug: slug,
-              name: {'zh-cn': name},
-              description: descCtrl.text
-                  .trim()
-                  .isEmpty
-                  ? null
-                  : {'zh-cn': descCtrl.text.trim()},
-              parentId: parentId,
-            );
+                    slug: slug,
+                    name: {'zh-cn': name},
+                    description: descCtrl.text.trim().isEmpty
+                        ? null
+                        : {'zh-cn': descCtrl.text.trim()},
+                    parentId: parentId,
+                  );
             Navigator.pop(context, request);
           },
           child: Text(t(context, 'save')),

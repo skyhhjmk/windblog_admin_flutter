@@ -684,3 +684,120 @@ class AdminConfirmDialog {
     return result == true;
   }
 }
+
+/// Rebuilds a list section whenever local admin pins change.
+class AdminPinScopeBuilder extends StatelessWidget {
+  const AdminPinScopeBuilder({super.key, required this.builder});
+
+  final WidgetBuilder builder;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: AdminLocalPinStore.instance,
+      builder: (context, _) => builder(context),
+    );
+  }
+}
+
+/// Local-only admin pin toggle button usable in any list row, card, or table.
+class AdminPinButton extends StatelessWidget {
+  const AdminPinButton({
+    super.key,
+    required this.scope,
+    required this.itemId,
+    this.iconSize = 18,
+    this.compact = true,
+  });
+
+  final String scope;
+  final Object itemId;
+  final double iconSize;
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: AdminLocalPinStore.instance,
+      builder: (context, _) {
+        final pinned = AdminLocalPinStore.instance.isPinned(scope, itemId);
+        final colorScheme = Theme.of(context).colorScheme;
+        final isDark = Theme.of(context).brightness == Brightness.dark;
+        final activeColor = isDark
+            ? const Color(0xFFFBBF24)
+            : const Color(0xFFD97706);
+        return IconButton(
+          tooltip: pinned
+              ? t(context, 'admin_unpin_local', fallback: '取消本地置顶')
+              : t(context, 'admin_pin_local', fallback: '本地置顶'),
+          visualDensity: compact
+              ? VisualDensity.compact
+              : VisualDensity.standard,
+          constraints: compact
+              ? const BoxConstraints(minWidth: 32, minHeight: 32)
+              : null,
+          padding: compact ? EdgeInsets.zero : const EdgeInsets.all(8),
+          style: compact
+              ? const ButtonStyle(
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                )
+              : null,
+          icon: Icon(
+            pinned ? Icons.push_pin : Icons.push_pin_outlined,
+            size: iconSize,
+            color: pinned ? activeColor : colorScheme.onSurfaceVariant,
+          ),
+          onPressed: () {
+            unawaited(AdminLocalPinStore.instance.togglePin(scope, itemId));
+          },
+        );
+      },
+    );
+  }
+}
+
+/// Small visual indicator shown on locally pinned items.
+class AdminPinnedBadge extends StatelessWidget {
+  const AdminPinnedBadge({super.key, this.compact = true});
+
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final bg = isDark
+        ? const Color(0xFF78350F).withValues(alpha: 0.45)
+        : const Color(0xFFFEF3C7);
+    final border = isDark
+        ? const Color(0xFFF59E0B).withValues(alpha: 0.5)
+        : const Color(0xFFF59E0B).withValues(alpha: 0.45);
+    final fg = isDark ? const Color(0xFFFDE68A) : const Color(0xFF92400E);
+    return Container(
+      padding: EdgeInsets.symmetric(
+        horizontal: compact ? 6 : 8,
+        vertical: compact ? 2 : 3,
+      ),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: border),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.push_pin, size: compact ? 11 : 12, color: fg),
+          const SizedBox(width: 3),
+          Text(
+            t(context, 'admin_pinned_badge', fallback: '置顶'),
+            style: TextStyle(
+              fontSize: compact ? 10 : 11,
+              fontWeight: FontWeight.w600,
+              color: fg,
+              height: 1.1,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

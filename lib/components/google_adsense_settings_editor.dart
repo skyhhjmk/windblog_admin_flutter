@@ -1,5 +1,30 @@
 part of 'package:windblog_admin_flutter/main.dart';
 
+const List<(String, String)> _kAdSensePlacementOptions = [
+  ('header_banner', '全站顶部通栏'),
+  ('content_top', '主内容区顶部'),
+  ('feed_in_stream', '文章列表信息流'),
+  ('post_top', '文章正文顶部'),
+  ('post_mid', '文章正文中段'),
+  ('post_bottom', '文章正文底部'),
+  ('comments_top', '评论区上方'),
+  ('content_bottom', '主内容区底部'),
+  ('sidebar_top', '侧边栏顶部（兼容 sidebar）'),
+  ('sidebar_mid', '侧边栏中段'),
+  ('sidebar_bottom', '侧边栏底部'),
+  ('footer_top', '页脚上方通栏'),
+];
+
+String _adsensePlacementLabel(String value) {
+  final normalized = value == 'sidebar' ? 'sidebar_top' : value;
+  for (final option in _kAdSensePlacementOptions) {
+    if (option.$1 == normalized) return option.$2;
+  }
+  return value;
+}
+
+/// 系统设置中的 Google AdSense 发布商基础设置编辑器。
+/// 投放策略与手动广告块管理已移至「运营管理 -> 广告管理」。
 class GoogleAdSenseSettingsEditor extends StatefulWidget {
   const GoogleAdSenseSettingsEditor({
     super.key,
@@ -22,19 +47,119 @@ class GoogleAdSenseSettingsEditor extends StatefulWidget {
 class _GoogleAdSenseSettingsEditorState
     extends State<GoogleAdSenseSettingsEditor> {
   final _formKey = GlobalKey<_ConfigDynamicFormState>();
+
+  static const Set<String> _deliveryKeys = {
+    'autoAds',
+    'lazyLoad',
+    'rootMargin',
+    'collapseUnfilled',
+    'blocks',
+  };
+
+  void _save(Map<String, dynamic> values) {
+    final merged = Map<String, dynamic>.from(widget.initialValues)
+      ..addAll(values);
+    widget.onSave(merged);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final publisherSchema = UISchema(
+      type: widget.schema.type,
+      fields: widget.schema.fields
+          .where((field) => !_deliveryKeys.contains(field.key))
+          .toList(),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const AlertBanner(
+          message:
+              '此处仅保留 Google AdSense 开关与发布商 ID（ca-pub-xxx）基础设置；自动广告、懒加载及各位置手动广告块投放已移至「运营管理 → 广告管理 → Google AdSense 投放」。',
+          type: AlertType.info,
+        ),
+        const SizedBox(height: 12),
+        ConfigDynamicForm(
+          key: _formKey,
+          schema: publisherSchema,
+          initialValues: widget.initialValues,
+          isFrozen: widget.isFrozen,
+          showSaveButton: false,
+          onSave: _save,
+        ),
+        const SizedBox(height: 16),
+        if (!widget.isFrozen)
+          FilledButton.icon(
+            onPressed: () => _formKey.currentState?._submit(),
+            icon: const Icon(Icons.save),
+            label: Text(t(context, 'save_config')),
+          )
+        else
+          AlertBanner(
+            message: t(context, 'config_frozen_msg'),
+            type: AlertType.warning,
+          ),
+        const SizedBox(height: 8),
+      ],
+    );
+  }
+}
+
+/// 运营管理 -> 广告管理 中的 Google AdSense 投放配置编辑器。
+class GoogleAdSenseDeliveryEditor extends StatefulWidget {
+  const GoogleAdSenseDeliveryEditor({
+    super.key,
+    required this.initialValues,
+    required this.onSave,
+    required this.isFrozen,
+  });
+
+  final Map<String, dynamic> initialValues;
+  final ValueChanged<Map<String, dynamic>> onSave;
+  final bool isFrozen;
+
+  @override
+  State<GoogleAdSenseDeliveryEditor> createState() =>
+      _GoogleAdSenseDeliveryEditorState();
+}
+
+class _GoogleAdSenseDeliveryEditorState
+    extends State<GoogleAdSenseDeliveryEditor> {
+  late bool _autoAds;
+  late bool _lazyLoad;
+  late bool _collapseUnfilled;
+  late final TextEditingController _rootMarginController;
   late List<Map<String, dynamic>> _blocks;
   String? _blocksError;
 
   @override
   void initState() {
     super.initState();
-    _readBlocks();
+    _rootMarginController = TextEditingController();
+    _syncFromInitial();
   }
 
   @override
-  void didUpdateWidget(covariant GoogleAdSenseSettingsEditor oldWidget) {
+  void didUpdateWidget(covariant GoogleAdSenseDeliveryEditor oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.initialValues != widget.initialValues) _readBlocks();
+    if (oldWidget.initialValues != widget.initialValues) {
+      _syncFromInitial();
+    }
+  }
+
+  @override
+  void dispose() {
+    _rootMarginController.dispose();
+    super.dispose();
+  }
+
+  void _syncFromInitial() {
+    final v = widget.initialValues;
+    _autoAds = v['autoAds'] == true;
+    _lazyLoad = v['lazyLoad'] != false;
+    _collapseUnfilled = v['collapseUnfilled'] != false;
+    _rootMarginController.text = (v['rootMargin'] ?? 300).toString();
+    _readBlocks();
   }
 
   void _readBlocks() {
@@ -79,50 +204,120 @@ class _GoogleAdSenseSettingsEditorState
     });
   }
 
-  void _save(Map<String, dynamic> values) {
+  void _save() {
     if (_blocksError != null) return;
-    values['blocks'] = jsonEncode(_blocks);
-    widget.onSave(values);
+    final parsedMargin = int.tryParse(_rootMarginController.text.trim()) ?? 300;
+    final clampedMargin = parsedMargin.clamp(0, 2000);
+    final merged = Map<String, dynamic>.from(widget.initialValues)
+      ..['autoAds'] = _autoAds
+      ..['lazyLoad'] = _lazyLoad
+      ..['rootMargin'] = clampedMargin
+      ..['collapseUnfilled'] = _collapseUnfilled
+      ..['blocks'] = jsonEncode(_blocks);
+    widget.onSave(merged);
   }
 
   String _label(Map<String, dynamic> block) {
     final slot = block['slot']?.toString().trim() ?? '';
     final placement = block['placement']?.toString() ?? 'content_top';
-    return '${slot.isEmpty ? '未填写广告位 ID' : '广告位 $slot'} · ${_placementLabel(placement)}';
+    return '${slot.isEmpty ? '未填写广告位 ID' : '广告位 $slot'} · ${_adsensePlacementLabel(placement)}';
   }
-
-  String _placementLabel(String value) => switch (value) {
-    'content_bottom' => '文章内容底部',
-    'sidebar' => '侧栏',
-    _ => '文章内容顶部',
-  };
 
   @override
   Widget build(BuildContext context) {
-    final configSchema = UISchema(
-      type: widget.schema.type,
-      fields: widget.schema.fields
-          .where((field) => field.key != 'blocks')
-          .toList(),
-    );
+    final theme = Theme.of(context);
+    final enabled = widget.initialValues['enabled'] == true;
+    final clientId = widget.initialValues['clientId']?.toString().trim() ?? '';
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        ConfigDynamicForm(
-          key: _formKey,
-          schema: configSchema,
-          initialValues: widget.initialValues,
-          isFrozen: widget.isFrozen,
-          showSaveButton: false,
-          onSave: _save,
+        Card(
+          margin: EdgeInsets.zero,
+          child: ListTile(
+            leading: Icon(
+              enabled ? Icons.check_circle_outline : Icons.pause_circle_outline,
+              color: enabled ? Colors.green : theme.colorScheme.outline,
+            ),
+            title: Text(
+              enabled
+                  ? 'Google AdSense 已启用'
+                  : 'Google AdSense 当前未启用',
+              style: theme.textTheme.titleSmall?.copyWith(
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            subtitle: Text(
+              '发布商 ID：${clientId.isEmpty ? '未配置' : clientId}（开关与 pub 商设置请在「系统设置 → 广告」修改）',
+            ),
+          ),
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: 12),
+        Card(
+          margin: EdgeInsets.zero,
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  '投放策略设置',
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('启用自动广告（AdSense 控制台配置）'),
+                  value: _autoAds,
+                  onChanged: widget.isFrozen
+                      ? null
+                      : (v) => setState(() => _autoAds = v),
+                ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('广告块懒加载'),
+                  value: _lazyLoad,
+                  onChanged: widget.isFrozen
+                      ? null
+                      : (v) => setState(() => _lazyLoad = v),
+                ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('折叠未填充广告'),
+                  value: _collapseUnfilled,
+                  onChanged: widget.isFrozen
+                      ? null
+                      : (v) => setState(() => _collapseUnfilled = v),
+                ),
+                const SizedBox(height: 8),
+                SizedBox(
+                  width: 300,
+                  child: TextField(
+                    controller: _rootMarginController,
+                    enabled: !widget.isFrozen,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(
+                      labelText: '进入视口前预加载距离（像素，0–2000）',
+                      isDense: true,
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 14),
         Row(
           children: [
             Expanded(
               child: Text(
-                '手动广告块',
-                style: Theme.of(context).textTheme.titleMedium,
+                '手动广告块 (${_blocks.length}/20)',
+                style: theme.textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.w700,
+                ),
               ),
             ),
             if (!widget.isFrozen && _blocksError == null)
@@ -135,8 +330,8 @@ class _GoogleAdSenseSettingsEditorState
         ),
         const SizedBox(height: 4),
         Text(
-          '每个广告块可独立设置广告位 ID、页面位置、格式、响应式尺寸和设备范围，最多 20 个。',
-          style: Theme.of(context).textTheme.bodySmall,
+          '每个广告块可独立设置广告位 ID、全站页面位置（含信息流与文章中段）、格式、响应式尺寸和设备范围，最多 20 个。',
+          style: theme.textTheme.bodySmall,
         ),
         const SizedBox(height: 12),
         if (_blocksError != null)
@@ -194,12 +389,13 @@ class _GoogleAdSenseSettingsEditorState
         ],
         const SizedBox(height: 16),
         if (!widget.isFrozen)
-          FilledButton.icon(
-            onPressed: _blocksError == null
-                ? () => _formKey.currentState?._submit()
-                : null,
-            icon: const Icon(Icons.save),
-            label: Text(t(context, 'save_config')),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: FilledButton.icon(
+              onPressed: _blocksError == null ? _save : null,
+              icon: const Icon(Icons.save),
+              label: const Text('保存 Google AdSense 投放配置'),
+            ),
           )
         else
           AlertBanner(
@@ -253,11 +449,14 @@ class _AdBlockDialogState extends State<_AdBlockDialog> {
     _layoutKeyController = TextEditingController(
       text: value['layoutKey']?.toString(),
     );
-    _placement = _choice(value['placement'], const [
+    final rawPlacement = value['placement']?.toString() == 'sidebar'
+        ? 'sidebar_top'
+        : value['placement']?.toString();
+    _placement = _choice(
+      rawPlacement,
+      _kAdSensePlacementOptions.map((e) => e.$1).toList(),
       'content_top',
-      'content_bottom',
-      'sidebar',
-    ], 'content_top');
+    );
     _format = _choice(value['format'], const [
       'auto',
       'rectangle',
@@ -401,11 +600,7 @@ class _AdBlockDialogState extends State<_AdBlockDialog> {
                 _dropdown(
                   label: '页面位置',
                   value: _placement,
-                  options: const [
-                    ('content_top', '文章内容顶部'),
-                    ('content_bottom', '文章内容底部'),
-                    ('sidebar', '侧栏'),
-                  ],
+                  options: _kAdSensePlacementOptions,
                   onChanged: (value) =>
                       setState(() => _placement = value ?? _placement),
                 ),

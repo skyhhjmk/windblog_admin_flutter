@@ -149,28 +149,56 @@ class _AuditLogsPageState extends State<AuditLogsPage> {
           : _logs.isEmpty
           ? AdminStatusView.empty(title: t(context, 'no_data'))
           : Card(
-              child: ListView.separated(
-                physics: const BouncingScrollPhysics(),
-                itemCount: _logs.length,
-                separatorBuilder: (context, index) => const Divider(height: 1),
-                itemBuilder: (context, index) {
-                  final item = _logs[index];
-                  return ListTile(
-                    leading: const CircleAvatar(
-                      child: Icon(Icons.history, size: 20),
-                    ),
-                    title: Text(
-                      '${item.action} - ${item.entityType} #${item.entityId}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    subtitle: Text(
-                      _buildSubtitle(context, item),
-                      maxLines: AdminBreakpoints.isPhone(context) ? 3 : 2,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () => _showDetail(item),
+              child: AdminPinScopeBuilder(
+                builder: (context) {
+                  const pinScope = 'audit_logs';
+                  final displayLogs = AdminLocalPinStore.instance
+                      .sortWithPinned(pinScope, _logs, (item) => item.id);
+                  return ListView.separated(
+                    physics: const BouncingScrollPhysics(),
+                    itemCount: displayLogs.length,
+                    separatorBuilder: (context, index) =>
+                        const Divider(height: 1),
+                    itemBuilder: (context, index) {
+                      final item = displayLogs[index];
+                      final pinned = AdminLocalPinStore.instance.isPinned(
+                        pinScope,
+                        item.id,
+                      );
+                      return ListTile(
+                        leading: const CircleAvatar(
+                          child: Icon(Icons.history, size: 20),
+                        ),
+                        title: Row(
+                          children: [
+                            if (pinned) ...[
+                              const AdminPinnedBadge(),
+                              const SizedBox(width: 6),
+                            ],
+                            Expanded(
+                              child: Text(
+                                '${item.action} - ${item.entityType} #${item.entityId}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ],
+                        ),
+                        subtitle: Text(
+                          _buildSubtitle(context, item),
+                          maxLines: AdminBreakpoints.isPhone(context) ? 3 : 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            AdminPinButton(scope: pinScope, itemId: item.id),
+                            const Icon(Icons.chevron_right),
+                          ],
+                        ),
+                        onTap: () => _showDetail(item),
+                      );
+                    },
                   );
                 },
               ),

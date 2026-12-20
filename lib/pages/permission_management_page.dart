@@ -104,34 +104,62 @@ class _PermissionManagementPageState extends State<PermissionManagementPage> {
                 ? const Center(child: CircularProgressIndicator())
                 : roles.isEmpty
                 ? Center(child: Text(t(context, 'no_roles')))
-                : ListView.separated(
-                    itemCount: roles.length,
-                    separatorBuilder: (context, index) =>
-                        const Divider(height: 1),
-                    itemBuilder: (context, index) {
-                      final role = roles[index];
-                      return ListTile(
-                        title: Text(role.displayName),
-                        subtitle: Text(role.allowedMimeTypes.join(', ')),
-                        trailing: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            IconButton(
-                              onPressed: widget.isSuperAdmin
-                                  ? () => _openRoleDialog(role)
-                                  : null,
-                              icon: const Icon(Icons.edit),
+                : AdminPinScopeBuilder(
+                    builder: (context) {
+                      const pinScope = 'permissions';
+                      final displayRoles = AdminLocalPinStore.instance
+                          .sortWithPinned(pinScope, roles, (r) => r.name);
+                      return ListView.separated(
+                        itemCount: displayRoles.length,
+                        separatorBuilder: (context, index) =>
+                            const Divider(height: 1),
+                        itemBuilder: (context, index) {
+                          final role = displayRoles[index];
+                          final pinned = AdminLocalPinStore.instance.isPinned(
+                            pinScope,
+                            role.name,
+                          );
+                          return ListTile(
+                            title: Row(
+                              children: [
+                                if (pinned) ...[
+                                  const AdminPinnedBadge(),
+                                  const SizedBox(width: 6),
+                                ],
+                                Expanded(
+                                  child: Text(
+                                    role.displayName,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              ],
                             ),
-                            IconButton(
-                              onPressed:
-                                  widget.isSuperAdmin &&
-                                      !_defaultRoles.contains(role.name)
-                                  ? () => _deleteRole(role.name)
-                                  : null,
-                              icon: const Icon(Icons.delete),
+                            subtitle: Text(role.allowedMimeTypes.join(', ')),
+                            trailing: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                AdminPinButton(
+                                  scope: pinScope,
+                                  itemId: role.name,
+                                ),
+                                IconButton(
+                                  onPressed: widget.isSuperAdmin
+                                      ? () => _openRoleDialog(role)
+                                      : null,
+                                  icon: const Icon(Icons.edit),
+                                ),
+                                IconButton(
+                                  onPressed:
+                                      widget.isSuperAdmin &&
+                                          !_defaultRoles.contains(role.name)
+                                      ? () => _deleteRole(role.name)
+                                      : null,
+                                  icon: const Icon(Icons.delete),
+                                ),
+                              ],
                             ),
-                          ],
-                        ),
+                          );
+                        },
                       );
                     },
                   ),

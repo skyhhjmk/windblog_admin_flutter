@@ -1076,6 +1076,8 @@ class _TopicsPageState extends State<TopicsPage>
       'FAILED' => error.isEmpty ? '草稿生成失败，可调整模型后重新生成。' : '草稿生成失败：$error',
       _ => 'AI 提供商正在生成草稿，请稍后刷新任务。',
     };
+    final topicId = topic['id'] ?? topic['title'] ?? '';
+    final pinned = AdminLocalPinStore.instance.isPinned('topics', topicId);
     return Card(
       margin: const EdgeInsets.only(bottom: 12),
       child: Padding(
@@ -1086,6 +1088,12 @@ class _TopicsPageState extends State<TopicsPage>
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                if (pinned) ...[
+                  const Padding(
+                    padding: EdgeInsets.only(top: 2, right: 6),
+                    child: AdminPinnedBadge(),
+                  ),
+                ],
                 Expanded(
                   child: Text(
                     topic['title']?.toString() ?? '-',
@@ -1094,6 +1102,8 @@ class _TopicsPageState extends State<TopicsPage>
                     ),
                   ),
                 ),
+                AdminPinButton(scope: 'topics', itemId: topicId),
+                const SizedBox(width: 4),
                 _statusChip(status),
               ],
             ),
@@ -1592,7 +1602,20 @@ class _TopicsPageState extends State<TopicsPage>
                         ],
                       ),
                     ),
-                    ...item.topics.map(_topicCard),
+                    AdminPinScopeBuilder(
+                      builder: (context) {
+                        final sortedTopics = AdminLocalPinStore.instance
+                            .sortWithPinned(
+                              'topics',
+                              item.topics,
+                              (topic) => topic['id'] ?? topic['title'] ?? '',
+                            );
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: sortedTopics.map(_topicCard).toList(),
+                        );
+                      },
+                    ),
                   ],
                 ),
               ),
@@ -1664,6 +1687,8 @@ class _TopicsPageState extends State<TopicsPage>
         .toList();
     final canReview = status == 'SUGGESTED' || status == 'APPROVED';
     final execution = _mapValue(topic['execution']);
+    final topicId = topic['id'] ?? topic['title'] ?? '';
+    final pinned = AdminLocalPinStore.instance.isPinned('topics', topicId);
     return Card(
       margin: const EdgeInsets.only(bottom: 12),
       child: Padding(
@@ -1674,6 +1699,12 @@ class _TopicsPageState extends State<TopicsPage>
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                if (pinned) ...[
+                  const Padding(
+                    padding: EdgeInsets.only(top: 2, right: 6),
+                    child: AdminPinnedBadge(),
+                  ),
+                ],
                 Expanded(
                   child: Text(
                     topic['title']?.toString() ?? '-',
@@ -1682,6 +1713,8 @@ class _TopicsPageState extends State<TopicsPage>
                     ),
                   ),
                 ),
+                AdminPinButton(scope: 'topics', itemId: topicId),
+                const SizedBox(width: 4),
                 _statusChip(status),
               ],
             ),

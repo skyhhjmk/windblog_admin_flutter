@@ -539,12 +539,22 @@ class _QueuesPageState extends State<QueuesPage> {
             ),
           ),
           const Divider(height: 1),
-          ListView.separated(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            itemCount: items.length,
-            separatorBuilder: (_, _) => const Divider(height: 1),
-            itemBuilder: (context, index) => _buildQueueTile(items[index]),
+          AdminPinScopeBuilder(
+            builder: (context) {
+              final displayQueues = AdminLocalPinStore.instance.sortWithPinned(
+                'queues',
+                items,
+                (q) => q.name,
+              );
+              return ListView.separated(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                itemCount: displayQueues.length,
+                separatorBuilder: (_, _) => const Divider(height: 1),
+                itemBuilder: (context, index) =>
+                    _buildQueueTile(displayQueues[index]),
+              );
+            },
           ),
         ],
       ),
@@ -566,7 +576,10 @@ class _QueuesPageState extends State<QueuesPage> {
         runSpacing: 4,
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
+          if (AdminLocalPinStore.instance.isPinned('queues', queue.name))
+            const AdminPinnedBadge(),
           Text(queue.name, style: const TextStyle(fontWeight: FontWeight.w600)),
+          AdminPinButton(scope: 'queues', itemId: queue.name, iconSize: 16),
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
             decoration: BoxDecoration(

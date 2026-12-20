@@ -491,73 +491,101 @@ class _StaticHtmlCachePageState extends State<StaticHtmlCachePage> {
                       child: Center(child: Text('暂无匹配的静态 HTML 缓存文件')),
                     )
                   else
-                    ListView.separated(
-                      shrinkWrap: true,
-                      physics: const NeverScrollableScrollPhysics(),
-                      itemCount: pageEntries.length,
-                      separatorBuilder: (_, _) => const Divider(height: 1),
-                      itemBuilder: (context, index) {
-                        final item = pageEntries[index];
-                        final key = item['key']?.toString() ?? '';
-                        final path = item['path']?.toString() ?? '';
-                        final lang = item['lang']?.toString() ?? '';
-                        final region = item['region']?.toString() ?? '';
-                        final variant = (item['variant']?.toString() ?? 'full')
-                            .toUpperCase();
-                        final sizeBytes =
-                            (item['sizeBytes'] as num?)?.toInt() ?? 0;
-                        final hits = (item['hits'] as num?)?.toInt() ?? 0;
-                        final lastHitAt = item['lastHitAt']?.toString();
-                        return ListTile(
-                          dense: true,
-                          contentPadding: EdgeInsets.zero,
-                          title: Row(
-                            children: [
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 6,
-                                  vertical: 2,
-                                ),
-                                margin: const EdgeInsets.only(right: 8),
-                                decoration: BoxDecoration(
-                                  color: variant == 'PJAX'
-                                      ? Colors.teal.withValues(alpha: 0.14)
-                                      : Colors.blue.withValues(alpha: 0.14),
-                                  borderRadius: BorderRadius.circular(4),
-                                ),
-                                child: Text(
-                                  variant,
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.bold,
-                                    color: variant == 'PJAX'
-                                        ? Colors.teal
-                                        : Colors.blue,
+                    AdminPinScopeBuilder(
+                      builder: (context) {
+                        const pinScope = 'static_html_cache';
+                        final displayEntries = AdminLocalPinStore.instance
+                            .sortWithPinned(
+                              pinScope,
+                              pageEntries,
+                              (item) => item['key']?.toString() ?? '',
+                            );
+                        return ListView.separated(
+                          shrinkWrap: true,
+                          physics: const NeverScrollableScrollPhysics(),
+                          itemCount: displayEntries.length,
+                          separatorBuilder: (_, _) => const Divider(height: 1),
+                          itemBuilder: (context, index) {
+                            final item = displayEntries[index];
+                            final key = item['key']?.toString() ?? '';
+                            final pinned = AdminLocalPinStore.instance.isPinned(
+                              pinScope,
+                              key,
+                            );
+                            final path = item['path']?.toString() ?? '';
+                            final lang = item['lang']?.toString() ?? '';
+                            final region = item['region']?.toString() ?? '';
+                            final variant =
+                                (item['variant']?.toString() ?? 'full')
+                                    .toUpperCase();
+                            final sizeBytes =
+                                (item['sizeBytes'] as num?)?.toInt() ?? 0;
+                            final hits = (item['hits'] as num?)?.toInt() ?? 0;
+                            final lastHitAt = item['lastHitAt']?.toString();
+                            return ListTile(
+                              dense: true,
+                              contentPadding: EdgeInsets.zero,
+                              title: Row(
+                                children: [
+                                  if (pinned) ...[
+                                    const AdminPinnedBadge(),
+                                    const SizedBox(width: 6),
+                                  ],
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 6,
+                                      vertical: 2,
+                                    ),
+                                    margin: const EdgeInsets.only(right: 8),
+                                    decoration: BoxDecoration(
+                                      color: variant == 'PJAX'
+                                          ? Colors.teal.withValues(alpha: 0.14)
+                                          : Colors.blue.withValues(alpha: 0.14),
+                                      borderRadius: BorderRadius.circular(4),
+                                    ),
+                                    child: Text(
+                                      variant,
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.bold,
+                                        color: variant == 'PJAX'
+                                            ? Colors.teal
+                                            : Colors.blue,
+                                      ),
+                                    ),
                                   ),
-                                ),
-                              ),
-                              Expanded(
-                                child: Text(
-                                  path,
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.w500,
+                                  Expanded(
+                                    child: Text(
+                                      path,
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.w500,
+                                      ),
+                                    ),
                                   ),
-                                ),
+                                ],
                               ),
-                            ],
-                          ),
-                          subtitle: Text(
-                            '语言: $lang · 区域: $region · 大小: ${_formatBytes(sizeBytes)} · 命中: $hits 次'
-                            '${lastHitAt != null ? ' · 最近命中: ${_formatRelativeTime(lastHitAt)}' : ''}',
-                          ),
-                          trailing: TextButton.icon(
-                            onPressed: _busy ? null : () => _purge(key: key),
-                            icon: const Icon(
-                              Icons.delete_outline_rounded,
-                              size: 18,
-                            ),
-                            label: const Text('清理'),
-                          ),
+                              subtitle: Text(
+                                '语言: $lang · 区域: $region · 大小: ${_formatBytes(sizeBytes)} · 命中: $hits 次'
+                                '${lastHitAt != null ? ' · 最近命中: ${_formatRelativeTime(lastHitAt)}' : ''}',
+                              ),
+                              trailing: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  AdminPinButton(scope: pinScope, itemId: key),
+                                  TextButton.icon(
+                                    onPressed: _busy
+                                        ? null
+                                        : () => _purge(key: key),
+                                    icon: const Icon(
+                                      Icons.delete_outline_rounded,
+                                      size: 18,
+                                    ),
+                                    label: const Text('清理'),
+                                  ),
+                                ],
+                              ),
+                            );
+                          },
                         );
                       },
                     ),
