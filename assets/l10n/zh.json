@@ -384,6 +384,8 @@
   "unreferenced_files": "未引用文件",
   "failed_imports": "导入失败",
   "load_media_failed": "加载媒体失败: ",
+  "protected_image": "图片受保护，请在详情中验证后预览",
+  "authorize_image_preview": "验证并预览原图",
   "media_image_invalid_url": "图片地址无效，暂时无法预览",
   "media_image_load_failed": "图片加载失败，请检查网络后重试",
   "load_unreferenced_failed": "加载未引用文件失败: ",

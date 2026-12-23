@@ -798,7 +798,9 @@ class _MediaLibraryPageState extends State<MediaLibraryPage> {
                     color: Theme.of(
                       context,
                     ).colorScheme.surfaceContainerHighest,
-                    child: item.isImage
+                    child: item.needsAuthorizedPreview
+                        ? _protectedImageBadge(context)
+                        : item.isImage
                         ? _ProgressiveImage(
                             previewUrl: item.previewUrl,
                             thumbnailUrl: item.thumbnailUrl,

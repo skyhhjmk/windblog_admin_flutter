@@ -1561,6 +1561,33 @@ class AdminApiClient {
     return ((map['successCount'] ?? map['retriedCount']) as num?)?.toInt() ?? 0;
   }
 
+  Future<Uint8List> previewProtectedImage(int id, String stepUpToken) async {
+    final site = baseUrl;
+    final generation = _sessionContextGeneration;
+    final ticket = await _post(
+      '/api/admin/media/$id/original-download-ticket',
+      body: const {},
+      stepUpToken: stepUpToken,
+      idempotencyKey: _newIdempotencyKey(),
+    );
+    final path = _map(jsonDecode(ticket.body))['downloadPath'];
+    if (path is! String ||
+        !RegExp(r'^/api/admin/media/download/[A-Za-z0-9_-]+$').hasMatch(path) ||
+        site != baseUrl ||
+        generation != _sessionContextGeneration) {
+      throw StateError('无效的媒体下载凭证');
+    }
+    final response = await _get(path, noCache: true);
+    if (site != baseUrl ||
+        generation != _sessionContextGeneration ||
+        response.statusCode != 200 ||
+        !(response.headers['content-type'] ?? '').startsWith('image/') ||
+        response.bodyBytes.isEmpty) {
+      throw StateError('无法读取受保护图片');
+    }
+    return response.bodyBytes;
+  }
+
   Future<MediaItem> getMediaItem(int id) async {
     final res = await _get('/api/admin/media/$id');
     return MediaItem.fromMap(

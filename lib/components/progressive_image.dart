@@ -47,6 +47,16 @@ Widget _mediaImageError(BuildContext context, {required bool invalidUrl}) {
   );
 }
 
+Widget _protectedImageBadge(BuildContext context) => Center(
+  child: Tooltip(
+    message: t(context, 'protected_image'),
+    child: Icon(
+      Icons.lock_outline,
+      semanticLabel: t(context, 'protected_image'),
+    ),
+  ),
+);
+
 class _FriendlyNetworkImage extends StatelessWidget {
   const _FriendlyNetworkImage({
     required this.url,

@@ -212,12 +212,44 @@ class _MediaDetailDialogState extends State<MediaDetailDialog> {
     }
   }
 
+  Uint8List? _imageBytes;
+  bool _loadingImage = false;
+
+  Future<void> _authorizePreview() async {
+    if (_loadingImage) return;
+    setState(() => _loadingImage = true);
+    try {
+      final result = await AdminStepUpAuthorization.runWithStepUp<Uint8List>(
+        context,
+        widget.api,
+        title: t(context, 'authorize_image_preview'),
+        proactivelyRequireStepUp: true,
+        action: (step) => widget.api.previewProtectedImage(_item.id, step!),
+      );
+      if (mounted && result.completed) {
+        setState(() => _imageBytes = result.value);
+      }
+    } catch (_) {
+      if (mounted) {
+        AdminFeedback.showSnackBar(
+          context,
+          SnackBar(content: Text(t(context, 'media_image_load_failed'))),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _loadingImage = false);
+    }
+  }
+
   void _openFullScreen() {
     Navigator.of(context).push(
       MaterialPageRoute(
         fullscreenDialog: true,
-        builder: (context) =>
-            _MediaFullScreenPreview(url: _item.url, api: widget.api),
+        builder: (context) => _MediaFullScreenPreview(
+          url: _item.url,
+          api: widget.api,
+          bytes: _imageBytes,
+        ),
       ),
     );
   }
@@ -308,7 +340,9 @@ class _MediaDetailDialogState extends State<MediaDetailDialog> {
             bottom: 16,
             child: FloatingActionButton.small(
               heroTag: 'full_screen_btn',
-              onPressed: _openFullScreen,
+              onPressed: _item.needsAuthorizedPreview && _imageBytes == null
+                  ? null
+                  : _openFullScreen,
               tooltip: t(context, 'full_screen'),
               child: const Icon(Icons.fullscreen),
             ),
@@ -329,6 +363,15 @@ class _MediaDetailDialogState extends State<MediaDetailDialog> {
 
   Widget _buildMediaWidget() {
     if (_item.isImage) {
+      if (_item.needsAuthorizedPreview) {
+        if (_loadingImage) return const CircularProgressIndicator();
+        if (_imageBytes != null) return _privateImage(context, _imageBytes!);
+        return FilledButton.icon(
+          onPressed: _authorizePreview,
+          icon: const Icon(Icons.lock_open_outlined),
+          label: Text(t(context, 'authorize_image_preview')),
+        );
+      }
       if (_loadOriginal) {
         return _FriendlyNetworkImage(
           url: _item.url,
@@ -458,13 +501,16 @@ class _MediaDetailDialogState extends State<MediaDetailDialog> {
           style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
         ),
         const SizedBox(height: 10),
-        _buildUrlRow(
-          label: t(context, 'original_url'),
-          url: _item.url,
-          sizeText: originalSize,
-          badgeText: _item.isImage ? 'ORIGINAL' : null,
-          badgeColor: Colors.blueGrey,
-        ),
+        if (_item.needsAuthorizedPreview)
+          Text(t(context, 'protected_image'))
+        else if (_item.url.isNotEmpty)
+          _buildUrlRow(
+            label: t(context, 'original_url'),
+            url: _item.url,
+            sizeText: originalSize,
+            badgeText: _item.isImage ? 'ORIGINAL' : null,
+            badgeColor: Colors.blueGrey,
+          ),
         if (webpUrl != null && webpUrl.isNotEmpty)
           _buildUrlRow(
             label: t(context, 'webp_variant_url'),
@@ -520,7 +566,9 @@ class _MediaDetailDialogState extends State<MediaDetailDialog> {
               ),
             ),
           ),
-        if (_item.requiresManualOriginal && !_loadOriginal)
+        if (!_item.needsAuthorizedPreview &&
+            _item.requiresManualOriginal &&
+            !_loadOriginal)
           Padding(
             padding: const EdgeInsets.only(top: 8),
             child: SizedBox(
@@ -1233,8 +1281,21 @@ class _MediaDetailDialogState extends State<MediaDetailDialog> {
   }
 }
 
+Widget _privateImage(BuildContext context, Uint8List bytes) => Image.memory(
+  bytes,
+  fit: BoxFit.contain,
+  errorBuilder: (context, error, stack) =>
+      _mediaImageError(context, invalidUrl: false),
+);
+
 class _MediaFullScreenPreview extends StatelessWidget {
-  const _MediaFullScreenPreview({required this.url, required this.api});
+  const _MediaFullScreenPreview({
+    required this.url,
+    required this.api,
+    this.bytes,
+  });
+
+  final Uint8List? bytes;
 
   final String url;
   final AdminApiClient api;
@@ -1249,25 +1310,27 @@ class _MediaFullScreenPreview extends StatelessWidget {
             child: InteractiveViewer(
               minScale: 0.1,
               maxScale: 5.0,
-              child: _FriendlyNetworkImage(
-                url: url,
-                api: api,
-                fit: BoxFit.contain,
-                width: double.infinity,
-                height: double.infinity,
-                loadingBuilder: (context, child, loadingProgress) {
-                  if (loadingProgress == null) return child;
-                  return Center(
-                    child: CircularProgressIndicator(
-                      value: loadingProgress.expectedTotalBytes != null
-                          ? loadingProgress.cumulativeBytesLoaded /
-                                loadingProgress.expectedTotalBytes!
-                          : null,
-                      color: Colors.white,
+              child: bytes != null
+                  ? _privateImage(context, bytes!)
+                  : _FriendlyNetworkImage(
+                      url: url,
+                      api: api,
+                      fit: BoxFit.contain,
+                      width: double.infinity,
+                      height: double.infinity,
+                      loadingBuilder: (context, child, loadingProgress) {
+                        if (loadingProgress == null) return child;
+                        return Center(
+                          child: CircularProgressIndicator(
+                            value: loadingProgress.expectedTotalBytes != null
+                                ? loadingProgress.cumulativeBytesLoaded /
+                                      loadingProgress.expectedTotalBytes!
+                                : null,
+                            color: Colors.white,
+                          ),
+                        );
+                      },
                     ),
-                  );
-                },
-              ),
             ),
           ),
           Positioned(
