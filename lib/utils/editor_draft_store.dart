@@ -37,6 +37,7 @@ class EditorDraft {
     required this.titles,
     required this.summaries,
     required this.contents,
+    this.coverMeta,
   });
 
   static const int schemaVersion = 1;
@@ -74,6 +75,7 @@ class EditorDraft {
   final Map<String, String> titles;
   final Map<String, String> summaries;
   final Map<String, String> contents;
+  final Map<String, dynamic>? coverMeta;
 
   bool get isExpired => DateTime.now().difference(savedAt) > maxAge;
 
@@ -110,6 +112,7 @@ class EditorDraft {
       'titles': titles,
       'summaries': summaries,
       'contents': contents,
+      if (coverMeta != null) 'coverMeta': coverMeta,
     };
   }
 
@@ -146,6 +149,9 @@ class EditorDraft {
       titles: _asStringMap(map['titles']),
       summaries: _asStringMap(map['summaries']),
       contents: _asStringMap(map['contents']),
+      coverMeta: map['coverMeta'] is Map
+          ? Map<String, dynamic>.from(map['coverMeta'] as Map)
+          : null,
     );
   }
 

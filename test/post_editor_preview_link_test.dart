@@ -68,6 +68,7 @@ class _PreviewLinkApi extends AdminApiClient {
     int articleMode = 0,
     Map<String, dynamic>? tutorialMeta,
     Map<String, dynamic>? resourceMeta,
+    Map<String, dynamic>? coverMeta,
     String? authorName,
     int? userId,
     String? language,
@@ -82,9 +83,13 @@ class _PreviewLinkApi extends AdminApiClient {
       token: 'tok-$previewLinkCalls',
       previewPath: '/preview/post/tok-$previewLinkCalls',
       previewUrl: 'https://blog.example.com/preview/post/tok-$previewLinkCalls',
-      expiresAt: DateTime.utc(2026, 11, 24, 12, 0).add(
-        Duration(minutes: ttlMinutes),
-      ),
+      expiresAt: DateTime.utc(
+        2026,
+        11,
+        24,
+        12,
+        0,
+      ).add(Duration(minutes: ttlMinutes)),
     );
   }
 }

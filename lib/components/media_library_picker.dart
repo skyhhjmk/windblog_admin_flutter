@@ -7,12 +7,19 @@ class MediaLibraryPicker extends StatefulWidget {
     this.onSelected,
     this.multiSelect = false,
     this.imageOnly = false,
+    this.mediaTypeFilter,
   });
 
   final AdminApiClient api;
   final Function(List<MediaItem>)? onSelected;
   final bool multiSelect;
   final bool imageOnly;
+
+  /// Optional backend media_type filter: 0 = image, 1 = video, 2 = file.
+  final int? mediaTypeFilter;
+
+  int? get effectiveMediaTypeFilter =>
+      mediaTypeFilter ?? (imageOnly ? 0 : null);
 
   @override
   State<MediaLibraryPicker> createState() => _MediaLibraryPickerState();
@@ -34,7 +41,11 @@ class _MediaLibraryPickerState extends State<MediaLibraryPicker> {
   Future<void> _loadMedia() async {
     setState(() => loading = true);
     try {
-      mediaResult = await widget.api.listMedia(page: page, pageSize: 20);
+      mediaResult = await widget.api.listMedia(
+        page: page,
+        pageSize: 20,
+        mediaType: widget.effectiveMediaTypeFilter,
+      );
     } catch (e) {
       if (mounted) {
         AdminFeedback.showSnackBar(
@@ -117,9 +128,12 @@ class _MediaLibraryPickerState extends State<MediaLibraryPicker> {
   }
 
   Widget _buildGrid() {
-    final items = (mediaResult?.items ?? [])
-        .where((item) => !widget.imageOnly || item.isImage)
-        .toList();
+    final filter = widget.effectiveMediaTypeFilter;
+    final items = (mediaResult?.items ?? []).where((item) {
+      if (filter == 0) return item.isImage;
+      if (filter == 1) return item.isVideo;
+      return true;
+    }).toList();
     if (items.isEmpty) {
       return const Center(child: Text('未找到媒体文件'));
     }
@@ -137,7 +151,10 @@ class _MediaLibraryPickerState extends State<MediaLibraryPicker> {
         final item = items[index];
         final isSelected = selectedIds.contains(item.id);
         return InkWell(
-          onTap: () => _toggleSelection(item),
+          onTap: item.needsAuthorizedPreview
+              ? () =>
+                    MediaDetailDialog.show(context, item: item, api: widget.api)
+              : () => _toggleSelection(item),
           child: Container(
             decoration: BoxDecoration(
               border: Border.all(
@@ -152,7 +169,9 @@ class _MediaLibraryPickerState extends State<MediaLibraryPicker> {
             child: Stack(
               fit: StackFit.expand,
               children: [
-                if (item.isImage)
+                if (item.needsAuthorizedPreview)
+                  _protectedImageBadge(context)
+                else if (item.isImage)
                   _ProgressiveImage(
                     previewUrl: item.previewUrl,
                     thumbnailUrl: item.thumbnailUrl,
@@ -161,6 +180,51 @@ class _MediaLibraryPickerState extends State<MediaLibraryPicker> {
                     height: double.infinity,
                     fit: BoxFit.cover,
                     api: widget.api,
+                  )
+                else if (item.isVideo)
+                  Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      if ((item.coverUrl ??
+                              item.thumbnailUrl ??
+                              item.previewUrl) !=
+                          null)
+                        _ProgressiveImage(
+                          previewUrl: item.coverUrl ?? item.previewUrl,
+                          thumbnailUrl: item.thumbnailUrl ?? item.coverUrl,
+                          fallbackUrl:
+                              item.coverUrl ??
+                              item.thumbnailUrl ??
+                              item.previewUrl ??
+                              '',
+                          width: double.infinity,
+                          height: double.infinity,
+                          fit: BoxFit.cover,
+                          api: widget.api,
+                        )
+                      else
+                        Container(
+                          color: Colors.black87,
+                          child: const Center(
+                            child: Icon(
+                              Icons.videocam_outlined,
+                              size: 36,
+                              color: Colors.white70,
+                            ),
+                          ),
+                        ),
+                      const Center(
+                        child: CircleAvatar(
+                          radius: 16,
+                          backgroundColor: Colors.black54,
+                          child: Icon(
+                            Icons.play_arrow,
+                            color: Colors.white,
+                            size: 20,
+                          ),
+                        ),
+                      ),
+                    ],
                   )
                 else
                   const Center(child: Icon(Icons.insert_drive_file, size: 40)),

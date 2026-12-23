@@ -637,6 +637,7 @@ class AdminApiClient {
     int articleMode = 0,
     Map<String, dynamic>? tutorialMeta,
     Map<String, dynamic>? resourceMeta,
+    Map<String, dynamic>? coverMeta,
     String? authorName,
     int? userId,
     String? language,
@@ -669,6 +670,7 @@ class AdminApiClient {
         'articleMode': articleMode,
         'tutorialMeta': ?tutorialMeta,
         'resourceMeta': ?resourceMeta,
+        'coverMeta': ?coverMeta,
         if (authorName != null && authorName.isNotEmpty)
           'authorName': authorName,
         'userId': ?userId,
@@ -1511,6 +1513,7 @@ class AdminApiClient {
     int pageSize = 20,
     bool unreferenced = false,
     bool failedOnly = false,
+    int? mediaType,
   }) async {
     final res = await _get(
       '/api/admin/media',
@@ -1519,6 +1522,7 @@ class AdminApiClient {
         'pageSize': '$pageSize',
         'unreferenced': unreferenced ? 'true' : 'false',
         'failedOnly': failedOnly ? 'true' : 'false',
+        if (mediaType != null) 'mediaType': '$mediaType',
       },
     );
     final map = _normalizeMediaListMap(_map(jsonDecode(res.body)));

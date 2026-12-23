@@ -110,6 +110,7 @@ class _MediaApiStub extends AdminApiClient {
     int pageSize = 20,
     bool unreferenced = false,
     bool failedOnly = false,
+    int? mediaType,
   }) async {
     requestedPages.add(page);
     if (failingPages.contains(page)) {

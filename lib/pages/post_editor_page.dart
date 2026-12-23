@@ -63,6 +63,15 @@ class _PostEditorPageState extends State<PostEditorPage>
   late final TextEditingController resourceChecksumSha256Ctrl;
   List<Map<String, dynamic>> resourceMirrors = [];
 
+  String coverType = 'auto';
+  late final TextEditingController coverImageUrlCtrl;
+  late final TextEditingController coverVideoUrlCtrl;
+  late final TextEditingController coverPosterUrlCtrl;
+  int? coverMediaId;
+  int? coverPosterMediaId;
+  bool _uploadingCover = false;
+  double _coverUploadProgress = 0;
+
   int? categoryId;
   List<int> categoryIds = [];
   List<int> tagIds = [];
@@ -103,6 +112,10 @@ class _PostEditorPageState extends State<PostEditorPage>
   int? _initialRenderType;
   int? _initialEditorType;
   int? _initialArticleMode;
+  String? _initialCoverType;
+  String? _initialCoverImageUrl;
+  String? _initialCoverVideoUrl;
+  String? _initialCoverPosterUrl;
   int? _initialAiSummaryStatus;
   int? _initialCategoryId;
   List<int>? _initialCategoryIds;
@@ -242,6 +255,23 @@ class _PostEditorPageState extends State<PostEditorPage>
     resourceMirrors = mirrs != null
         ? mirrs.map((e) => Map<String, dynamic>.from(e as Map)).toList()
         : [];
+
+    final cMeta = d?.coverMeta;
+    final rawCoverType = cMeta?['type']?.toString().toLowerCase() ?? 'auto';
+    coverType = (rawCoverType == 'image' || rawCoverType == 'video')
+        ? rawCoverType
+        : 'auto';
+    coverImageUrlCtrl = TextEditingController(
+      text: cMeta?['imageUrl']?.toString() ?? '',
+    )..addListener(_markDirty);
+    coverVideoUrlCtrl = TextEditingController(
+      text: cMeta?['videoUrl']?.toString() ?? '',
+    )..addListener(_markDirty);
+    coverPosterUrlCtrl = TextEditingController(
+      text: cMeta?['posterUrl']?.toString() ?? '',
+    )..addListener(_markDirty);
+    coverMediaId = toInt(cMeta?['mediaId']);
+    coverPosterMediaId = toInt(cMeta?['posterMediaId']);
 
     _captureBaseline();
 
@@ -511,7 +541,43 @@ class _PostEditorPageState extends State<PostEditorPage>
     _contents['zh-cn'] = draft.content;
     _replaceContentControllerIfNeeded(draft.renderType, draft.content);
     editorType = draft.editorType;
+    if (draft.coverMeta != null) {
+      _applyCoverMetaMap(draft.coverMeta);
+    }
     _isDirty = _checkIfDirty();
+  }
+
+  void _applyCoverMetaMap(Map<String, dynamic>? cMeta) {
+    final rawType = cMeta?['type']?.toString().toLowerCase() ?? 'auto';
+    coverType = (rawType == 'image' || rawType == 'video') ? rawType : 'auto';
+    coverImageUrlCtrl.text = cMeta?['imageUrl']?.toString() ?? '';
+    coverVideoUrlCtrl.text = cMeta?['videoUrl']?.toString() ?? '';
+    coverPosterUrlCtrl.text = cMeta?['posterUrl']?.toString() ?? '';
+    coverMediaId = toInt(cMeta?['mediaId']);
+    coverPosterMediaId = toInt(cMeta?['posterMediaId']);
+  }
+
+  Map<String, dynamic> _buildCoverMetaPayload() {
+    if (coverType == 'image') {
+      final url = coverImageUrlCtrl.text.trim();
+      return <String, dynamic>{
+        'type': 'image',
+        'imageUrl': url,
+        'mediaId': ?coverMediaId,
+      };
+    }
+    if (coverType == 'video') {
+      final videoUrl = coverVideoUrlCtrl.text.trim();
+      final posterUrl = coverPosterUrlCtrl.text.trim();
+      return <String, dynamic>{
+        'type': 'video',
+        'videoUrl': videoUrl,
+        if (posterUrl.isNotEmpty) 'posterUrl': posterUrl,
+        'mediaId': ?coverMediaId,
+        'posterMediaId': ?coverPosterMediaId,
+      };
+    }
+    return const <String, dynamic>{'type': 'auto'};
   }
 
   void _replaceContentControllerIfNeeded(int targetRenderType, String text) {
@@ -558,6 +624,7 @@ class _PostEditorPageState extends State<PostEditorPage>
       titles: Map<String, String>.from(_titles)..['zh-cn'] = title,
       summaries: Map<String, String>.from(_summaries)..['zh-cn'] = summary,
       contents: Map<String, String>.from(_contents)..['zh-cn'] = content,
+      coverMeta: _buildCoverMetaPayload(),
     );
   }
 
@@ -645,6 +712,10 @@ class _PostEditorPageState extends State<PostEditorPage>
       _titles = Map<String, String>.from(_initialTitles);
       _summaries = Map<String, String>.from(_initialSummaries);
       _contents = Map<String, String>.from(_initialContents);
+      coverType = _initialCoverType ?? 'auto';
+      coverImageUrlCtrl.text = _initialCoverImageUrl ?? '';
+      coverVideoUrlCtrl.text = _initialCoverVideoUrl ?? '';
+      coverPosterUrlCtrl.text = _initialCoverPosterUrl ?? '';
       _isDirty = _checkIfDirty();
     });
   }
@@ -671,6 +742,10 @@ class _PostEditorPageState extends State<PostEditorPage>
     _initialRenderType = renderType;
     _initialEditorType = editorType;
     _initialArticleMode = articleMode;
+    _initialCoverType = coverType;
+    _initialCoverImageUrl = coverImageUrlCtrl.text.trim();
+    _initialCoverVideoUrl = coverVideoUrlCtrl.text.trim();
+    _initialCoverPosterUrl = coverPosterUrlCtrl.text.trim();
     _initialAiSummaryStatus = aiSummaryStatus;
     _initialCategoryId = categoryId;
     _initialCategoryIds = List<int>.from(categoryIds);
@@ -717,6 +792,10 @@ class _PostEditorPageState extends State<PostEditorPage>
         renderType != _initialRenderType ||
         editorType != _initialEditorType ||
         articleMode != _initialArticleMode ||
+        coverType != _initialCoverType ||
+        coverImageUrlCtrl.text.trim() != _initialCoverImageUrl ||
+        coverVideoUrlCtrl.text.trim() != _initialCoverVideoUrl ||
+        coverPosterUrlCtrl.text.trim() != _initialCoverPosterUrl ||
         aiSummaryStatus != _initialAiSummaryStatus ||
         categoryId != _initialCategoryId ||
         !_listEquals(categoryIds, _initialCategoryIds) ||
@@ -939,6 +1018,9 @@ class _PostEditorPageState extends State<PostEditorPage>
     resourceOfficialUrlCtrl.dispose();
     resourceLicenseCtrl.dispose();
     resourceChecksumSha256Ctrl.dispose();
+    coverImageUrlCtrl.dispose();
+    coverVideoUrlCtrl.dispose();
+    coverPosterUrlCtrl.dispose();
     _sidebarTabController.dispose();
     _slugSpinController.dispose();
     super.dispose();
@@ -1143,6 +1225,7 @@ class _PostEditorPageState extends State<PostEditorPage>
               if (resourceMirrors.isNotEmpty) 'mirrors': resourceMirrors,
             }
           : null,
+      coverMeta: _buildCoverMetaPayload(),
       authorName: authorNameCtrl.text.trim().isEmpty
           ? null
           : authorNameCtrl.text.trim(),
@@ -1355,6 +1438,21 @@ class _PostEditorPageState extends State<PostEditorPage>
       return false;
     }
 
+    if (coverType == 'image' && coverImageUrlCtrl.text.trim().isEmpty) {
+      AdminFeedback.showSnackBar(
+        context,
+        const SnackBar(content: Text('请设置封面图片地址')),
+      );
+      return false;
+    }
+    if (coverType == 'video' && coverVideoUrlCtrl.text.trim().isEmpty) {
+      AdminFeedback.showSnackBar(
+        context,
+        const SnackBar(content: Text('请设置封面视频地址')),
+      );
+      return false;
+    }
+
     setState(() => _isSaving = true);
     final draftSaveSuccessText = t(context, 'draft_save_success');
     final publishNowText = t(context, 'publish_now');
@@ -1432,6 +1530,7 @@ class _PostEditorPageState extends State<PostEditorPage>
                 if (resourceMirrors.isNotEmpty) 'mirrors': resourceMirrors,
               }
             : null,
+        coverMeta: _buildCoverMetaPayload(),
       );
 
       PostDetail savedDetail;
@@ -1450,6 +1549,7 @@ class _PostEditorPageState extends State<PostEditorPage>
           _contents = Map<String, String>.from(savedDetail.contentMarkdown);
           repostPolicyCode = savedDetail.repostPolicyCode;
           articleMode = savedDetail.articleMode;
+          _applyCoverMetaMap(savedDetail.coverMeta);
           _setSlugText(savedDetail.slug);
           _slugFollowsTitle = false;
           passwordCtrl.clear();
@@ -2994,6 +3094,8 @@ class _PostEditorPageState extends State<PostEditorPage>
           const SizedBox(height: 16),
           _buildSlugCard(),
           const SizedBox(height: 16),
+          _buildCoverCard(),
+          const SizedBox(height: 16),
           _buildPublishSettingsCard(),
           const SizedBox(height: 16),
           _buildAuthorCard(),
@@ -3111,6 +3213,424 @@ class _PostEditorPageState extends State<PostEditorPage>
             ),
           ),
         ),
+      ),
+    );
+  }
+
+  String _resolveCoverMimeType(PlatformFile file, {required bool isVideo}) {
+    final name = file.name.toLowerCase();
+    if (isVideo) {
+      if (name.endsWith('.webm')) return 'video/webm';
+      if (name.endsWith('.mov')) return 'video/quicktime';
+      if (name.endsWith('.m4v')) return 'video/x-m4v';
+      if (name.endsWith('.ogg') || name.endsWith('.ogv')) return 'video/ogg';
+      return 'video/mp4';
+    }
+    if (name.endsWith('.jpg') || name.endsWith('.jpeg')) return 'image/jpeg';
+    if (name.endsWith('.webp')) return 'image/webp';
+    if (name.endsWith('.gif')) return 'image/gif';
+    if (name.endsWith('.svg')) return 'image/svg+xml';
+    if (name.endsWith('.avif')) return 'image/avif';
+    return 'image/png';
+  }
+
+  Future<void> _uploadCoverAsset({
+    required bool isVideo,
+    required bool isPoster,
+  }) async {
+    if (_uploadingCover) return;
+    final result = await FilePicker.pickFiles(
+      type: isVideo ? FileType.video : FileType.image,
+      withData: true,
+    );
+    if (result == null || result.files.isEmpty) return;
+    final file = result.files.first;
+    final bytes = file.bytes;
+    if (bytes == null || bytes.isEmpty) {
+      if (mounted) {
+        AdminFeedback.showSnackBar(
+          context,
+          const SnackBar(content: Text('无法读取所选文件')),
+        );
+      }
+      return;
+    }
+    setState(() {
+      _uploadingCover = true;
+      _coverUploadProgress = 0;
+    });
+    try {
+      final media = await widget.api.uploadMediaResumable(
+        fileName: file.name,
+        bytes: bytes,
+        mimeType: _resolveCoverMimeType(file, isVideo: isVideo),
+        onProgress: (p) {
+          if (!mounted) return;
+          setState(() => _coverUploadProgress = p);
+        },
+      );
+      if (!mounted) return;
+      setState(() {
+        if (isVideo) {
+          coverVideoUrlCtrl.text = media.url;
+          coverMediaId = media.id;
+          if (coverPosterUrlCtrl.text.trim().isEmpty &&
+              media.coverUrl != null) {
+            coverPosterUrlCtrl.text = media.coverUrl!;
+          }
+        } else if (isPoster) {
+          coverPosterUrlCtrl.text = media.url;
+          coverPosterMediaId = media.id;
+        } else {
+          coverImageUrlCtrl.text = media.url;
+          coverMediaId = media.id;
+        }
+        _markDirty();
+      });
+    } catch (e) {
+      if (mounted) {
+        AdminFeedback.showSnackBar(
+          context,
+          SnackBar(content: Text('上传失败: $e')),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _uploadingCover = false;
+          _coverUploadProgress = 0;
+        });
+      }
+    }
+  }
+
+  Future<void> _pickCoverFromMediaLibrary({
+    required bool isVideo,
+    required bool isPoster,
+  }) async {
+    final selected = await showDialog<List<MediaItem>>(
+      context: context,
+      builder: (context) => Dialog(
+        child: SizedBox(
+          width: 820,
+          height: 580,
+          child: MediaLibraryPicker(
+            api: widget.api,
+            mediaTypeFilter: isVideo ? 1 : 0,
+          ),
+        ),
+      ),
+    );
+    if (selected == null || selected.isEmpty || !mounted) return;
+    final item = selected.first;
+    setState(() {
+      if (isVideo) {
+        coverVideoUrlCtrl.text = item.url;
+        coverMediaId = item.id;
+        if (coverPosterUrlCtrl.text.trim().isEmpty && item.coverUrl != null) {
+          coverPosterUrlCtrl.text = item.coverUrl!;
+        }
+      } else if (isPoster) {
+        coverPosterUrlCtrl.text = item.url;
+        coverPosterMediaId = item.id;
+      } else {
+        coverImageUrlCtrl.text = item.url;
+        coverMediaId = item.id;
+      }
+      _markDirty();
+    });
+  }
+
+  Widget _buildCoverPreviewBox({
+    required String url,
+    required bool isVideo,
+    required VoidCallback onClear,
+    double aspectRatio = 16 / 10,
+  }) {
+    final trimmed = url.trim();
+    final hasValue = trimmed.isNotEmpty;
+    final theme = Theme.of(context);
+    return AspectRatio(
+      aspectRatio: aspectRatio,
+      child: Container(
+        clipBehavior: Clip.antiAlias,
+        decoration: BoxDecoration(
+          color: isVideo
+              ? const Color(0xFF0B0F17)
+              : theme.colorScheme.surfaceContainerHighest.withValues(
+                  alpha: 0.4,
+                ),
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: theme.colorScheme.outlineVariant),
+        ),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            if (hasValue && !isVideo)
+              _ProgressiveImage(
+                previewUrl: trimmed,
+                thumbnailUrl: trimmed,
+                fallbackUrl: trimmed,
+                width: double.infinity,
+                height: double.infinity,
+                fit: BoxFit.cover,
+                api: widget.api,
+              )
+            else if (isVideo)
+              Stack(
+                fit: StackFit.expand,
+                children: [
+                  if (coverPosterUrlCtrl.text.trim().isNotEmpty)
+                    _ProgressiveImage(
+                      previewUrl: coverPosterUrlCtrl.text.trim(),
+                      thumbnailUrl: coverPosterUrlCtrl.text.trim(),
+                      fallbackUrl: coverPosterUrlCtrl.text.trim(),
+                      width: double.infinity,
+                      height: double.infinity,
+                      fit: BoxFit.cover,
+                      api: widget.api,
+                    ),
+                  Center(
+                    child: CircleAvatar(
+                      radius: 20,
+                      backgroundColor: Colors.black54,
+                      child: Icon(
+                        hasValue
+                            ? Icons.play_arrow_rounded
+                            : Icons.videocam_outlined,
+                        color: Colors.white,
+                        size: 24,
+                      ),
+                    ),
+                  ),
+                ],
+              )
+            else
+              Center(
+                child: Icon(
+                  Icons.image_outlined,
+                  size: 30,
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            if (hasValue)
+              Positioned(
+                top: 6,
+                right: 6,
+                child: Material(
+                  color: Colors.black54,
+                  shape: const CircleBorder(),
+                  child: IconButton(
+                    icon: const Icon(
+                      Icons.close,
+                      size: 16,
+                      color: Colors.white,
+                    ),
+                    constraints: const BoxConstraints.tightFor(
+                      width: 28,
+                      height: 28,
+                    ),
+                    padding: EdgeInsets.zero,
+                    tooltip: '清除',
+                    onPressed: onClear,
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCoverCard() {
+    final theme = Theme.of(context);
+    return SectionCard(
+      icon: Icons.photo_library_outlined,
+      title: '文章封面',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SegmentedButton<String>(
+            segments: const [
+              ButtonSegment<String>(
+                value: 'auto',
+                label: Text('自动'),
+                icon: Icon(Icons.auto_awesome, size: 16),
+              ),
+              ButtonSegment<String>(
+                value: 'image',
+                label: Text('图片'),
+                icon: Icon(Icons.image_outlined, size: 16),
+              ),
+              ButtonSegment<String>(
+                value: 'video',
+                label: Text('视频'),
+                icon: Icon(Icons.videocam_outlined, size: 16),
+              ),
+            ],
+            selected: {coverType},
+            onSelectionChanged: (selection) {
+              if (selection.isEmpty) return;
+              setState(() {
+                coverType = selection.first;
+                _markDirty();
+              });
+            },
+          ),
+          if (_uploadingCover) ...[
+            const SizedBox(height: 10),
+            LinearProgressIndicator(
+              value: _coverUploadProgress > 0 ? _coverUploadProgress : null,
+            ),
+          ],
+          if (coverType == 'image') ...[
+            const SizedBox(height: 12),
+            _buildCoverPreviewBox(
+              url: coverImageUrlCtrl.text,
+              isVideo: false,
+              onClear: () => setState(() {
+                coverImageUrlCtrl.clear();
+                coverMediaId = null;
+                _markDirty();
+              }),
+            ),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                OutlinedButton.icon(
+                  onPressed: _uploadingCover
+                      ? null
+                      : () =>
+                            _uploadCoverAsset(isVideo: false, isPoster: false),
+                  icon: const Icon(Icons.upload_file, size: 16),
+                  label: const Text('上传图片'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: _uploadingCover
+                      ? null
+                      : () => _pickCoverFromMediaLibrary(
+                          isVideo: false,
+                          isPoster: false,
+                        ),
+                  icon: const Icon(Icons.perm_media_outlined, size: 16),
+                  label: const Text('媒体库'),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: coverImageUrlCtrl,
+              style: const TextStyle(fontSize: 13),
+              decoration: const InputDecoration(
+                labelText: '图片 URL',
+                isDense: true,
+                border: OutlineInputBorder(),
+              ),
+            ),
+          ] else if (coverType == 'video') ...[
+            const SizedBox(height: 12),
+            _buildCoverPreviewBox(
+              url: coverVideoUrlCtrl.text,
+              isVideo: true,
+              aspectRatio: 16 / 9,
+              onClear: () => setState(() {
+                coverVideoUrlCtrl.clear();
+                coverMediaId = null;
+                _markDirty();
+              }),
+            ),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                OutlinedButton.icon(
+                  onPressed: _uploadingCover
+                      ? null
+                      : () => _uploadCoverAsset(isVideo: true, isPoster: false),
+                  icon: const Icon(Icons.video_call_outlined, size: 16),
+                  label: const Text('上传视频'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: _uploadingCover
+                      ? null
+                      : () => _pickCoverFromMediaLibrary(
+                          isVideo: true,
+                          isPoster: false,
+                        ),
+                  icon: const Icon(Icons.video_library_outlined, size: 16),
+                  label: const Text('媒体库'),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: coverVideoUrlCtrl,
+              style: const TextStyle(fontSize: 13),
+              decoration: const InputDecoration(
+                labelText: '视频 URL',
+                isDense: true,
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 14),
+            const Divider(height: 1),
+            const SizedBox(height: 12),
+            Text(
+              '视频封面图',
+              style: theme.textTheme.labelMedium?.copyWith(
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(height: 8),
+            _buildCoverPreviewBox(
+              url: coverPosterUrlCtrl.text,
+              isVideo: false,
+              aspectRatio: 16 / 9,
+              onClear: () => setState(() {
+                coverPosterUrlCtrl.clear();
+                coverPosterMediaId = null;
+                _markDirty();
+              }),
+            ),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                OutlinedButton.icon(
+                  onPressed: _uploadingCover
+                      ? null
+                      : () => _uploadCoverAsset(isVideo: false, isPoster: true),
+                  icon: const Icon(Icons.upload_file, size: 16),
+                  label: const Text('上传封面图'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: _uploadingCover
+                      ? null
+                      : () => _pickCoverFromMediaLibrary(
+                          isVideo: false,
+                          isPoster: true,
+                        ),
+                  icon: const Icon(Icons.perm_media_outlined, size: 16),
+                  label: const Text('媒体库'),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: coverPosterUrlCtrl,
+              style: const TextStyle(fontSize: 13),
+              decoration: const InputDecoration(
+                labelText: '封面图 URL',
+                isDense: true,
+                border: OutlineInputBorder(),
+              ),
+            ),
+          ],
+        ],
       ),
     );
   }

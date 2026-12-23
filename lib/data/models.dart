@@ -203,6 +203,7 @@ class PostDetail {
     this.articleMode = 0,
     this.tutorialMeta,
     this.resourceMeta,
+    this.coverMeta,
     this.publishIp,
     this.publishLocation,
   });
@@ -247,6 +248,7 @@ class PostDetail {
   final int articleMode;
   final Map<String, dynamic>? tutorialMeta;
   final Map<String, dynamic>? resourceMeta;
+  final Map<String, dynamic>? coverMeta;
   final String? publishIp;
   final String? publishLocation;
 
@@ -320,6 +322,9 @@ class PostDetail {
           : null,
       resourceMeta: map['resourceMeta'] is Map
           ? Map<String, dynamic>.from(map['resourceMeta'] as Map)
+          : null,
+      coverMeta: map['coverMeta'] is Map
+          ? Map<String, dynamic>.from(map['coverMeta'] as Map)
           : null,
       publishIp: map['publishIp']?.toString(),
       publishLocation: map['publishLocation']?.toString(),
@@ -495,6 +500,7 @@ class PostEditRequest {
     this.articleMode = 0,
     this.tutorialMeta,
     this.resourceMeta,
+    this.coverMeta,
     this.userId,
     this.authorName,
     this.allowComment,
@@ -530,6 +536,7 @@ class PostEditRequest {
   final int articleMode;
   final Map<String, dynamic>? tutorialMeta;
   final Map<String, dynamic>? resourceMeta;
+  final Map<String, dynamic>? coverMeta;
   final int? userId;
   final String? authorName;
   final bool? allowComment;
@@ -565,6 +572,7 @@ class PostEditRequest {
       'articleMode': articleMode,
       if (tutorialMeta != null) 'tutorialMeta': tutorialMeta,
       if (resourceMeta != null) 'resourceMeta': resourceMeta,
+      if (coverMeta != null) 'coverMeta': coverMeta,
       if (userId != null) 'userId': userId,
       if (authorName != null) 'authorName': authorName,
       if (allowComment != null) 'allowComment': allowComment,
@@ -604,6 +612,7 @@ class PostEditRequest {
       'articleMode': articleMode,
       if (tutorialMeta != null) 'tutorialMeta': tutorialMeta,
       if (resourceMeta != null) 'resourceMeta': resourceMeta,
+      if (coverMeta != null) 'coverMeta': coverMeta,
       if (userId != null) 'userId': userId,
       if (authorName != null) 'authorName': authorName,
       if (allowComment != null) 'allowComment': allowComment,
@@ -622,6 +631,7 @@ class PostEditRequest {
     int? articleMode,
     Map<String, dynamic>? tutorialMeta,
     Map<String, dynamic>? resourceMeta,
+    Map<String, dynamic>? coverMeta,
     int? userId,
     String? authorName,
     bool? allowComment,
@@ -657,6 +667,7 @@ class PostEditRequest {
       articleMode: articleMode ?? this.articleMode,
       tutorialMeta: tutorialMeta ?? this.tutorialMeta,
       resourceMeta: resourceMeta ?? this.resourceMeta,
+      coverMeta: coverMeta ?? this.coverMeta,
       userId: userId ?? this.userId,
       authorName: authorName ?? this.authorName,
       allowComment: allowComment ?? this.allowComment,
@@ -1411,6 +1422,23 @@ class MediaItem {
   bool get isAudio => mimeType.toLowerCase().startsWith('audio/');
 
   bool get isVideo => mimeType.toLowerCase().startsWith('video/');
+
+  String? get coverUrl {
+    final value = metadata['coverUrl'];
+    if (value is String && value.trim().isNotEmpty) {
+      return value.trim();
+    }
+    return null;
+  }
+
+  // Private post references deliberately omit all public image variants.
+  bool get needsAuthorizedPreview =>
+      isImage &&
+      referenced &&
+      processingStatus == 'COMPLETED' &&
+      url.trim().isEmpty &&
+      (previewUrl?.trim().isEmpty ?? true) &&
+      (thumbnailUrl?.trim().isEmpty ?? true);
 
   factory MediaItem.fromMap(Map<String, dynamic> map) {
     final refList =
@@ -2326,7 +2354,10 @@ class CommentBatchResult {
       succeeded: toInt(map['succeeded']) ?? 0,
       skipped: toInt(map['skipped']) ?? 0,
       failed: toInt(map['failed']) ?? 0,
-      failedIds: rawFailed.map((e) => toInt(e) ?? 0).where((id) => id > 0).toList(),
+      failedIds: rawFailed
+          .map((e) => toInt(e) ?? 0)
+          .where((id) => id > 0)
+          .toList(),
       message: map['message']?.toString() ?? '',
     );
   }
@@ -5223,13 +5254,13 @@ class DatabaseStorageReport {
     final rawTables = map['tables'];
     final tables = rawTables is List
         ? rawTables
-            .whereType<Map>()
-            .map(
-              (item) => DatabaseTableStorageItem.fromMap(
-                Map<String, dynamic>.from(item),
-              ),
-            )
-            .toList()
+              .whereType<Map>()
+              .map(
+                (item) => DatabaseTableStorageItem.fromMap(
+                  Map<String, dynamic>.from(item),
+                ),
+              )
+              .toList()
         : <DatabaseTableStorageItem>[];
     return DatabaseStorageReport(
       databaseName: map['databaseName']?.toString() ?? '',
@@ -5281,11 +5312,11 @@ class WespEgressRouteConfig {
   final bool fallbackToDirect;
 
   factory WespEgressRouteConfig.empty() => const WespEgressRouteConfig(
-        enabled: false,
-        nodeIds: <String>[],
-        strategy: 'FAILOVER',
-        fallbackToDirect: false,
-      );
+    enabled: false,
+    nodeIds: <String>[],
+    strategy: 'FAILOVER',
+    fallbackToDirect: false,
+  );
 
   factory WespEgressRouteConfig.fromMap(Map<String, dynamic> map) {
     final rawIds = map['nodeIds'] ?? map['node_ids'];
@@ -5298,17 +5329,17 @@ class WespEgressRouteConfig {
       strategy: map['strategy']?.toString().isNotEmpty == true
           ? map['strategy'].toString()
           : 'FAILOVER',
-      fallbackToDirect: map['fallbackToDirect'] == true ||
-          map['fallback_to_direct'] == true,
+      fallbackToDirect:
+          map['fallbackToDirect'] == true || map['fallback_to_direct'] == true,
     );
   }
 
   Map<String, dynamic> toJson() => {
-        'enabled': enabled,
-        'nodeIds': nodeIds,
-        'strategy': strategy,
-        'fallbackToDirect': fallbackToDirect,
-      };
+    'enabled': enabled,
+    'nodeIds': nodeIds,
+    'strategy': strategy,
+    'fallbackToDirect': fallbackToDirect,
+  };
 
   WespEgressRouteConfig copyWith({
     bool? enabled,
@@ -5369,13 +5400,13 @@ class WespApiEgressConfig {
     final rawServices = map['services'];
     final services = rawServices is List
         ? rawServices
-            .whereType<Map>()
-            .map(
-              (item) => WespEgressServiceDescriptor.fromMap(
-                Map<String, dynamic>.from(item),
-              ),
-            )
-            .toList()
+              .whereType<Map>()
+              .map(
+                (item) => WespEgressServiceDescriptor.fromMap(
+                  Map<String, dynamic>.from(item),
+                ),
+              )
+              .toList()
         : <WespEgressServiceDescriptor>[];
 
     final rawRoutes = map['routes'];
@@ -5393,13 +5424,13 @@ class WespApiEgressConfig {
     final rawNodes = map['availableNodes'];
     final nodes = rawNodes is List
         ? rawNodes
-            .whereType<Map>()
-            .map(
-              (item) => WespEgressAvailableNode.fromMap(
-                Map<String, dynamic>.from(item),
-              ),
-            )
-            .toList()
+              .whereType<Map>()
+              .map(
+                (item) => WespEgressAvailableNode.fromMap(
+                  Map<String, dynamic>.from(item),
+                ),
+              )
+              .toList()
         : <WespEgressAvailableNode>[];
 
     return WespApiEgressConfig(
