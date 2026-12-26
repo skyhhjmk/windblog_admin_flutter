@@ -3044,7 +3044,11 @@ class _PostEditorPageState extends State<PostEditorPage>
       cursorColor: theme.colorScheme.primary,
     );
     final editor = renderType == 1
-        ? HtmlSyntaxEditor(controller: contentCtrl, onChanged: _markDirty)
+        ? HtmlSyntaxEditor(
+            controller: contentCtrl,
+            onChanged: _markDirty,
+            api: widget.api,
+          )
         : MarkdownPlusEditor(
             controller: contentCtrl,
             api: widget.api,

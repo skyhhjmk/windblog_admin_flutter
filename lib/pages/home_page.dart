@@ -347,6 +347,13 @@ class _HomePageState extends State<HomePage> {
         selectedIcon: Icons.campaign,
         submenuParent: '运营管理',
       ),
+      const _AdminNavigationItem(
+        labelKey: 'text_templates',
+        fallbackLabel: '文本模板',
+        icon: Icons.snippet_folder_outlined,
+        selectedIcon: Icons.snippet_folder,
+        submenuParent: '内容管理',
+      ),
     ];
     if (widget.user?.roleName == 'SUPER_ADMIN') {
       items.add(
@@ -1504,6 +1511,11 @@ class _HomePageState extends State<HomePage> {
           onAuthError: widget.onAuthError,
         );
       case 38:
+        return TextTemplatesPage(
+          api: widget.api,
+          onAuthError: widget.onAuthError,
+        );
+      case 39:
         return HoneypotPage(api: widget.api, onAuthError: widget.onAuthError);
       default:
         return OverviewPage(api: widget.api, onAuthError: widget.onAuthError);

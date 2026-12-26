@@ -16,6 +16,7 @@ md.ExtensionSet markdownEditorExtensionSet() => md.ExtensionSet(
     HideImageSyntax(),
     AttachmentRefSyntax(),
     StoreItemSyntax(),
+    TextTemplateSyntax(),
   ],
 );
 
@@ -23,6 +24,7 @@ Map<String, MarkdownElementBuilder> markdownEditorBuilders({
   AdminApiClient? api,
   ValueChanged<String>? onLinkTap,
   ValueChanged<String>? onImageTap,
+  Set<int> renderingTemplateIds = const <int>{},
 }) => {
   'mdplus-callout': CalloutElementBuilder(),
   'mark': HighlightElementBuilder(),
@@ -41,6 +43,12 @@ Map<String, MarkdownElementBuilder> markdownEditorBuilders({
     onImageTap: onImageTap,
   ),
   'store-item': StoreItemBuilder(),
+  'text-template': TextTemplateBuilder(
+    api: api,
+    onLinkTap: onLinkTap,
+    onImageTap: onImageTap,
+    renderingTemplateIds: renderingTemplateIds,
+  ),
   'md-region': MarkdownRegionBuilder(),
 };
 
@@ -206,6 +214,45 @@ class StoreItemSyntax extends md.InlineSyntax {
   bool onMatch(md.InlineParser parser, Match match) {
     final el = md.Element.empty('store-item');
     el.attributes['id'] = _inlineAttr(match, 1, 3) ?? '';
+    parser.addNode(el);
+    return true;
+  }
+}
+
+/// [text-template id=X] or [text-template slug="..."]
+class TextTemplateSyntax extends md.InlineSyntax {
+  TextTemplateSyntax()
+    : super('\\[\\s*text-template\\s+([^\\]]+?)\\s*\\]', caseSensitive: false);
+
+  static final RegExp _attrPattern = RegExp(
+    '([a-zA-Z0-9_-]+)\\s*=\\s*(?:"([^"]*)"|\'([^\']*)\'|([^\\s\\]]+))',
+    caseSensitive: false,
+  );
+
+  @override
+  bool onMatch(md.InlineParser parser, Match match) {
+    final rawAttrs = match.group(1) ?? '';
+    String? id;
+    String? slug;
+    for (final m in _attrPattern.allMatches(rawAttrs)) {
+      final key = (m.group(1) ?? '').toLowerCase();
+      final val = (m.group(2) ?? m.group(3) ?? m.group(4) ?? '').trim();
+      if (val.isEmpty) continue;
+      if (key == 'id') {
+        final parsed = int.tryParse(val);
+        if (parsed != null && parsed > 0) {
+          id = parsed.toString();
+        }
+      } else if (key == 'slug' || key == 'key') {
+        slug = val.toLowerCase();
+      }
+    }
+    if (id == null && slug == null) {
+      return false;
+    }
+    final el = md.Element.empty('text-template');
+    if (id != null) el.attributes['id'] = id;
+    if (slug != null) el.attributes['slug'] = slug;
     parser.addNode(el);
     return true;
   }
@@ -1176,6 +1223,337 @@ class StoreItemBuilder extends MarkdownElementBuilder {
           Icon(Icons.arrow_forward_ios, color: accent, size: 10),
         ],
       ),
+    );
+  }
+}
+
+class TextTemplateBuilder extends MarkdownElementBuilder {
+  TextTemplateBuilder({
+    this.api,
+    this.onLinkTap,
+    this.onImageTap,
+    this.renderingTemplateIds = const <int>{},
+  });
+
+  final AdminApiClient? api;
+  final ValueChanged<String>? onLinkTap;
+  final ValueChanged<String>? onImageTap;
+  final Set<int> renderingTemplateIds;
+
+  @override
+  Widget? visitElementAfterWithContext(
+    BuildContext context,
+    md.Element element,
+    TextStyle? preferredStyle,
+    TextStyle? parentStyle,
+  ) {
+    final id = int.tryParse(element.attributes['id'] ?? '');
+    final slug = element.attributes['slug'];
+    final currentApi = api;
+    if (currentApi == null) {
+      return _StaticTemplatePlaceholder(id: id, slug: slug);
+    }
+    return _TextTemplatePreviewCard(
+      api: currentApi,
+      templateId: id,
+      templateSlug: slug,
+      onLinkTap: onLinkTap,
+      onImageTap: onImageTap,
+      renderingTemplateIds: renderingTemplateIds,
+    );
+  }
+}
+
+class _StaticTemplatePlaceholder extends StatelessWidget {
+  const _StaticTemplatePlaceholder({this.id, this.slug});
+
+  final int? id;
+  final String? slug;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final label = id != null ? '#$id' : (slug ?? '');
+    return Container(
+      margin: const EdgeInsets.symmetric(vertical: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: colorScheme.tertiaryContainer.withValues(alpha: 0.35),
+        border: Border.all(color: colorScheme.tertiary.withValues(alpha: 0.35)),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            Icons.snippet_folder_outlined,
+            size: 16,
+            color: colorScheme.tertiary,
+          ),
+          const SizedBox(width: 6),
+          Text(
+            '文本模板 $label',
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: colorScheme.tertiary,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _TextTemplatePreviewCard extends StatefulWidget {
+  const _TextTemplatePreviewCard({
+    required this.api,
+    this.templateId,
+    this.templateSlug,
+    this.onLinkTap,
+    this.onImageTap,
+    this.renderingTemplateIds = const <int>{},
+  });
+
+  final AdminApiClient api;
+  final int? templateId;
+  final String? templateSlug;
+  final ValueChanged<String>? onLinkTap;
+  final ValueChanged<String>? onImageTap;
+  final Set<int> renderingTemplateIds;
+
+  @override
+  State<_TextTemplatePreviewCard> createState() =>
+      _TextTemplatePreviewCardState();
+}
+
+class _TextTemplatePreviewCardState extends State<_TextTemplatePreviewCard> {
+  late TextTemplatePreviewCache _cache;
+
+  @override
+  void initState() {
+    super.initState();
+    _cache = TextTemplatePreviewCache.forApi(widget.api);
+    if (!_cache.loaded) {
+      unawaited(_cache.ensureLoaded(widget.api));
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant _TextTemplatePreviewCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.api != widget.api) {
+      _cache = TextTemplatePreviewCache.forApi(widget.api);
+      if (!_cache.loaded) {
+        unawaited(_cache.ensureLoaded(widget.api));
+      }
+    }
+  }
+
+  Future<void> _editTemplate(TextTemplateItem item) async {
+    TextTemplateItem target = item;
+    try {
+      target = await widget.api.getTextTemplate(item.id);
+    } catch (_) {}
+    if (!mounted) return;
+    await showDialog<TextTemplateEditorResult>(
+      context: context,
+      builder: (_) =>
+          TextTemplateEditorDialog(api: widget.api, template: target),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
+    final accent = isDark ? const Color(0xff2dd4bf) : const Color(0xff0f766e);
+
+    return ListenableBuilder(
+      listenable: _cache,
+      builder: (context, _) {
+        final item = _cache.resolve(
+          id: widget.templateId,
+          slug: widget.templateSlug,
+        );
+        final keyLabel = widget.templateId != null
+            ? '#${widget.templateId}'
+            : (widget.templateSlug ?? '');
+
+        if (!_cache.loaded && !_cache.failed) {
+          return Container(
+            margin: const EdgeInsets.symmetric(vertical: 8),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            decoration: BoxDecoration(
+              color: accent.withValues(alpha: isDark ? 0.1 : 0.06),
+              border: Border.all(color: accent.withValues(alpha: 0.25)),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                SizedBox(
+                  width: 14,
+                  height: 14,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: accent,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  '文本模板 $keyLabel',
+                  style: TextStyle(fontSize: 12, color: accent),
+                ),
+              ],
+            ),
+          );
+        }
+
+        if (item == null) {
+          return Container(
+            margin: const EdgeInsets.symmetric(vertical: 8),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: BoxDecoration(
+              color: colorScheme.errorContainer.withValues(alpha: 0.4),
+              border: Border.all(
+                color: colorScheme.error.withValues(alpha: 0.4),
+              ),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.warning_amber_rounded,
+                  size: 16,
+                  color: colorScheme.error,
+                ),
+                const SizedBox(width: 6),
+                Text(
+                  '${t(context, 'text_template_not_found', fallback: '模板未找到')} ($keyLabel)',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: colorScheme.error,
+                  ),
+                ),
+              ],
+            ),
+          );
+        }
+
+        final isCycle =
+            widget.renderingTemplateIds.contains(item.id) ||
+            widget.renderingTemplateIds.length >= 5;
+
+        return Container(
+          margin: const EdgeInsets.symmetric(vertical: 10),
+          decoration: BoxDecoration(
+            color: accent.withValues(alpha: isDark ? 0.08 : 0.04),
+            border: Border.all(
+              color: accent.withValues(alpha: isDark ? 0.35 : 0.25),
+            ),
+            borderRadius: BorderRadius.circular(10),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 6,
+                ),
+                color: accent.withValues(alpha: isDark ? 0.16 : 0.1),
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.snippet_folder_outlined,
+                      size: 15,
+                      color: accent,
+                    ),
+                    const SizedBox(width: 6),
+                    Flexible(
+                      child: Text(
+                        item.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: accent,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    _TemplateRefCountBadge(count: item.referenceCount),
+                    const Spacer(),
+                    InkWell(
+                      borderRadius: BorderRadius.circular(4),
+                      onTap: () => _editTemplate(item),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 2,
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.edit_outlined, size: 13, color: accent),
+                            const SizedBox(width: 3),
+                            Text(
+                              t(context, 'edit', fallback: '编辑'),
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                                color: accent,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.all(12),
+                child: isCycle
+                    ? Text(
+                        '循环引用已截断 (${item.name})',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: colorScheme.error,
+                        ),
+                      )
+                    : MarkdownBody(
+                        data: item.content,
+                        selectable: false,
+                        extensionSet: markdownEditorExtensionSet(),
+                        styleSheet: articlePreviewStyle(context),
+                        onTapLink: (text, href, title) {
+                          if (href != null && href.isNotEmpty) {
+                            widget.onLinkTap?.call(href);
+                          }
+                        },
+                        builders: markdownEditorBuilders(
+                          api: widget.api,
+                          onLinkTap: widget.onLinkTap,
+                          onImageTap: widget.onImageTap,
+                          renderingTemplateIds: <int>{
+                            ...widget.renderingTemplateIds,
+                            item.id,
+                          },
+                        ),
+                        paddingBuilders: markdownEditorPaddingBuilders(),
+                      ),
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 }

@@ -2,6 +2,10 @@ part of 'package:windblog_admin_flutter/main.dart';
 
 // Regex for markdown image syntax: ![alt](url)
 final _imageRegExp = RegExp(r'!\[([^\]]*)\]\(([^)]+)\)');
+final _textTemplateRegExp = RegExp(
+  r'\[\s*text-template\s+[^\]]+\]',
+  caseSensitive: false,
+);
 
 /// Browsers can render these inline; other `image/*` payloads (PSD, ...)
 /// become download links instead of broken images.
@@ -333,10 +337,21 @@ class MarkdownSyntaxController extends TextEditingController {
     final underlineColor = isDark
         ? const Color(0xFF93C5FD)
         : const Color(0xFF3B82F6);
+    final templateColor = isDark
+        ? const Color(0xFF2DD4BF)
+        : const Color(0xFF0F766E);
+    final matches = <_SyntaxHighlightMatch>[
+      for (final m in _imageRegExp.allMatches(text))
+        _SyntaxHighlightMatch(m.start, m.end, m.group(0)!, false),
+      for (final m in _textTemplateRegExp.allMatches(text))
+        _SyntaxHighlightMatch(m.start, m.end, m.group(0)!, true),
+    ]..sort((a, b) => a.start.compareTo(b.start));
+
     final List<InlineSpan> spans = [];
     int lastMatchEnd = 0;
 
-    for (final match in _imageRegExp.allMatches(text)) {
+    for (final match in matches) {
+      if (match.start < lastMatchEnd) continue;
       if (match.start > lastMatchEnd) {
         spans.add(
           TextSpan(
@@ -348,13 +363,21 @@ class MarkdownSyntaxController extends TextEditingController {
 
       spans.add(
         TextSpan(
-          text: match.group(0),
+          text: match.text,
           // Style only — no recognizer attached here
-          style: style?.copyWith(
-            color: linkColor,
-            decoration: TextDecoration.underline,
-            decorationColor: underlineColor,
-          ),
+          style: match.isTemplate
+              ? style?.copyWith(
+                  color: templateColor,
+                  fontWeight: FontWeight.w600,
+                  backgroundColor: templateColor.withValues(
+                    alpha: isDark ? 0.16 : 0.10,
+                  ),
+                )
+              : style?.copyWith(
+                  color: linkColor,
+                  decoration: TextDecoration.underline,
+                  decorationColor: underlineColor,
+                ),
         ),
       );
 
@@ -369,12 +392,22 @@ class MarkdownSyntaxController extends TextEditingController {
   }
 }
 
+class _SyntaxHighlightMatch {
+  const _SyntaxHighlightMatch(this.start, this.end, this.text, this.isTemplate);
+
+  final int start;
+  final int end;
+  final String text;
+  final bool isTemplate;
+}
+
 class MarkdownPlusEditor extends StatefulWidget {
   const MarkdownPlusEditor({
     super.key,
     required this.controller,
     required this.api,
     this.isBlockMode = false,
+    this.allowTemplateActions = true,
     this.onChanged,
     this.scrollController,
   });
@@ -382,6 +415,7 @@ class MarkdownPlusEditor extends StatefulWidget {
   final TextEditingController controller;
   final AdminApiClient api;
   final bool isBlockMode;
+  final bool allowTemplateActions;
   final VoidCallback? onChanged;
   final ScrollController? scrollController;
 
@@ -1164,6 +1198,9 @@ class _MarkdownPlusEditorState extends State<MarkdownPlusEditor>
       unawaited(_pasteFromNativeClipboard());
     }
 
+    final selection = widget.controller.selection;
+    final hasSelection =
+        selection.isValid && !selection.isCollapsed && widget.controller.text.isNotEmpty;
     final buttonItems = <ContextMenuButtonItem>[
       for (final item in items)
         if (item.type != ContextMenuButtonType.paste) item,
@@ -1172,6 +1209,14 @@ class _MarkdownPlusEditorState extends State<MarkdownPlusEditor>
             type: ContextMenuButtonType.paste,
             onPressed: onPaste,
           ),
+      if (widget.allowTemplateActions && hasSelection)
+        ContextMenuButtonItem(
+          label: '存为文本模板',
+          onPressed: () {
+            editableTextState.hideToolbar();
+            unawaited(_saveSelectionAsTemplate());
+          },
+        ),
     ];
     return AdaptiveTextSelectionToolbar.buttonItems(
       anchors: editableTextState.contextMenuAnchors,
@@ -1694,6 +1739,64 @@ class _MarkdownPlusEditorState extends State<MarkdownPlusEditor>
     if (item != null) {
       _insertText('\n[store-item id=${item.id}]\n');
     }
+  }
+
+  Future<void> _pickTextTemplate() async {
+    final snapshot = widget.controller.text;
+    final selection = widget.controller.selection;
+    final item = await showDialog<TextTemplateItem>(
+      context: context,
+      builder: (_) => TextTemplatePickerDialog(api: widget.api),
+    );
+    if (!mounted || item == null) return;
+    final text = widget.controller.text;
+    final range = text == snapshot ? selection : widget.controller.selection;
+    final start = range.isValid
+        ? range.start.clamp(0, text.length)
+        : text.length;
+    final end = range.isValid ? range.end.clamp(start, text.length) : start;
+    final shortcode = '\n${item.shortcode}\n';
+    widget.controller.value = TextEditingValue(
+      text: text.replaceRange(start, end, shortcode),
+      selection: TextSelection.collapsed(offset: start + shortcode.length),
+    );
+    _focusNode.requestFocus();
+    widget.onChanged?.call();
+  }
+
+  Future<void> _saveSelectionAsTemplate() async {
+    final snapshot = widget.controller.text;
+    final selection = widget.controller.selection;
+    final hasSelection = selection.isValid && !selection.isCollapsed;
+    final start = hasSelection ? selection.start.clamp(0, snapshot.length) : 0;
+    final end = hasSelection ? selection.end.clamp(start, snapshot.length) : 0;
+    final selectedText = hasSelection ? snapshot.substring(start, end) : '';
+
+    final result = await showDialog<TextTemplateEditorResult>(
+      context: context,
+      builder: (_) => TextTemplateEditorDialog(
+        api: widget.api,
+        initialContent: selectedText,
+        showReplaceOption: hasSelection,
+      ),
+    );
+    if (!mounted || result == null || !result.replaceSelection || !hasSelection) {
+      return;
+    }
+    final text = widget.controller.text;
+    final targetRange = text == snapshot
+        ? TextRange(start: start, end: end)
+        : widget.controller.selection;
+    if (!targetRange.isValid) return;
+    final rStart = targetRange.start.clamp(0, text.length);
+    final rEnd = targetRange.end.clamp(rStart, text.length);
+    final shortcode = result.template.shortcode;
+    widget.controller.value = TextEditingValue(
+      text: text.replaceRange(rStart, rEnd, shortcode),
+      selection: TextSelection.collapsed(offset: rStart + shortcode.length),
+    );
+    _focusNode.requestFocus();
+    widget.onChanged?.call();
   }
 
   Future<void> _insertHideContent(String type) async {
@@ -2656,6 +2759,10 @@ class _MarkdownPlusEditorState extends State<MarkdownPlusEditor>
                   '3D 模型交互块',
                   '::: model-3d {src="/uploads/robot.glb", title="机械臂模型", height=440, autoRotate=true}\n[机械臂模型](/uploads/robot.glb)\n::: /model-3d\n支持 GLB / GLTF / OBJ / STL / 3MF，自动适配主题背景，支持旋转缩放、动画播放、线框模式与全屏查看。',
                 ),
+                _buildHintItem(
+                  '文本模板引用',
+                  '[text-template id=1] 或 [text-template slug="footer-note"]\n模板编辑后所有引用文章同步更新，可通过工具栏插入或选中文本存为模板。',
+                ),
                 _buildHintItem('文本高亮', '==被高亮的文字=='),
                 _buildHintItem('键盘按键', '[[Ctrl]] + [[C]]'),
                 _buildHintItem('进度条', '[% 85 %]'),
@@ -3196,6 +3303,18 @@ class _MarkdownPlusEditorState extends State<MarkdownPlusEditor>
             tooltip: '插入商店物品短代码',
             onPressed: _pickStoreItem,
           ),
+          if (widget.allowTemplateActions) ...[
+            _ToolbarButton(
+              icon: Icons.snippet_folder_outlined,
+              tooltip: '插入文本模板',
+              onPressed: _pickTextTemplate,
+            ),
+            _ToolbarButton(
+              icon: Icons.bookmark_add_outlined,
+              tooltip: '存为文本模板',
+              onPressed: _saveSelectionAsTemplate,
+            ),
+          ],
           _ToolbarButton(
             icon: Icons.lock_outline,
             tooltip: '插入隐藏文本区块',

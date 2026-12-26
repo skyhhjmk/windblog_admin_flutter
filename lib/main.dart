@@ -61,6 +61,7 @@ part 'components/media_detail_dialog.dart';
 part 'components/markdown_protocol.dart';
 part 'components/article_preview_style.dart';
 part 'components/article_reference_picker.dart';
+part 'components/text_template_components.dart';
 part 'components/markdown_plus_editor.dart';
 part 'pages/user_management_page.dart';
 part 'pages/user_profile_reviews_page.dart';
@@ -134,6 +135,7 @@ part 'utils/ad_promo_parser.dart';
 part 'components/ad_poster_uploader.dart';
 part 'components/ad_placement_visualizer.dart';
 part 'pages/ads_management_page.dart';
+part 'pages/text_templates_page.dart';
 
 String _resolveMimeType(PlatformFile file) {
   final candidate = file.path ?? file.name;

@@ -5644,3 +5644,176 @@ class AdPlacement {
     );
   }
 }
+
+class TextTemplateReference {
+  const TextTemplateReference({
+    required this.postId,
+    required this.postSlug,
+    required this.postTitle,
+    required this.postStatus,
+    required this.occurrenceCount,
+    this.referencedAt,
+  });
+
+  final int postId;
+  final String postSlug;
+  final String postTitle;
+  final String postStatus;
+  final int occurrenceCount;
+  final DateTime? referencedAt;
+
+  factory TextTemplateReference.fromMap(Map<String, dynamic> map) {
+    return TextTemplateReference(
+      postId: toInt(map['postId']) ?? 0,
+      postSlug: map['postSlug']?.toString() ?? '',
+      postTitle: map['postTitle']?.toString() ?? '',
+      postStatus: map['postStatus']?.toString() ?? 'DRAFT',
+      occurrenceCount: toInt(map['occurrenceCount']) ?? 1,
+      referencedAt: parseDate(map['referencedAt']),
+    );
+  }
+}
+
+class TextTemplateItem {
+  const TextTemplateItem({
+    required this.id,
+    required this.name,
+    required this.slug,
+    this.description,
+    required this.content,
+    this.createdBy,
+    this.createdByName,
+    this.updatedBy,
+    this.updatedByName,
+    this.createdAt,
+    this.updatedAt,
+    required this.referenced,
+    required this.referenceCount,
+    required this.totalOccurrences,
+    this.references = const [],
+  });
+
+  final int id;
+  final String name;
+  final String slug;
+  final String? description;
+  final String content;
+  final int? createdBy;
+  final String? createdByName;
+  final int? updatedBy;
+  final String? updatedByName;
+  final DateTime? createdAt;
+  final DateTime? updatedAt;
+  final bool referenced;
+  final int referenceCount;
+  final int totalOccurrences;
+  final List<TextTemplateReference> references;
+
+  String get shortcode => '[text-template id=$id]';
+
+  factory TextTemplateItem.fromMap(Map<String, dynamic> map) {
+    final rawRefs = map['references'] is List
+        ? map['references'] as List
+        : const [];
+    final refs = rawRefs
+        .whereType<Map>()
+        .map((e) => TextTemplateReference.fromMap(Map<String, dynamic>.from(e)))
+        .toList();
+    final refCount = toInt(map['referenceCount']) ?? refs.length;
+    return TextTemplateItem(
+      id: toInt(map['id']) ?? 0,
+      name: map['name']?.toString() ?? '',
+      slug: map['slug']?.toString() ?? '',
+      description: map['description']?.toString(),
+      content: map['content']?.toString() ?? '',
+      createdBy: toInt(map['createdBy']),
+      createdByName: map['createdByName']?.toString(),
+      updatedBy: toInt(map['updatedBy']),
+      updatedByName: map['updatedByName']?.toString(),
+      createdAt: parseDate(map['createdAt']),
+      updatedAt: parseDate(map['updatedAt']),
+      referenced: toBool(map['referenced']) ?? (refCount > 0),
+      referenceCount: refCount,
+      totalOccurrences: toInt(map['totalOccurrences']) ?? refCount,
+      references: refs,
+    );
+  }
+}
+
+class TextTemplateListResult {
+  const TextTemplateListResult({
+    required this.items,
+    required this.total,
+    required this.page,
+    required this.pageSize,
+    required this.totalTemplates,
+    required this.referencedTemplates,
+    required this.unreferencedTemplates,
+  });
+
+  final List<TextTemplateItem> items;
+  final int total;
+  final int page;
+  final int pageSize;
+  final int totalTemplates;
+  final int referencedTemplates;
+  final int unreferencedTemplates;
+
+  factory TextTemplateListResult.fromMap(Map<String, dynamic> map) {
+    final rawItems = map['items'] is List ? map['items'] as List : const [];
+    final items = rawItems
+        .whereType<Map>()
+        .map((e) => TextTemplateItem.fromMap(Map<String, dynamic>.from(e)))
+        .toList();
+    final total = toInt(map['total']) ?? items.length;
+    return TextTemplateListResult(
+      items: items,
+      total: total,
+      page: toInt(map['page']) ?? 1,
+      pageSize: toInt(map['pageSize']) ?? 24,
+      totalTemplates: toInt(map['totalTemplates']) ?? total,
+      referencedTemplates: toInt(map['referencedTemplates']) ?? 0,
+      unreferencedTemplates: toInt(map['unreferencedTemplates']) ?? 0,
+    );
+  }
+}
+
+class TextTemplateUpdateResult {
+  const TextTemplateUpdateResult({
+    required this.template,
+    required this.affectedPostCount,
+  });
+
+  final TextTemplateItem template;
+  final int affectedPostCount;
+
+  factory TextTemplateUpdateResult.fromMap(Map<String, dynamic> map) {
+    final rawTemplate = map['template'] is Map
+        ? Map<String, dynamic>.from(map['template'] as Map)
+        : map;
+    return TextTemplateUpdateResult(
+      template: TextTemplateItem.fromMap(rawTemplate),
+      affectedPostCount: toInt(map['affectedPostCount']) ?? 0,
+    );
+  }
+}
+
+class TextTemplateScanResult {
+  const TextTemplateScanResult({
+    required this.postsScanned,
+    required this.referencesCreated,
+    required this.unreferenced,
+  });
+
+  final int postsScanned;
+  final int referencesCreated;
+  final int unreferenced;
+
+  factory TextTemplateScanResult.fromMap(Map<String, dynamic> map) {
+    return TextTemplateScanResult(
+      postsScanned: toInt(map['postsScanned']) ?? 0,
+      referencesCreated: toInt(map['referencesCreated']) ?? 0,
+      unreferenced: toInt(map['unreferenced']) ?? 0,
+    );
+  }
+}

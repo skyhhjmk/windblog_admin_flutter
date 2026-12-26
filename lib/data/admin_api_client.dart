@@ -4015,6 +4015,78 @@ class AdminApiClient {
     );
   }
 
+  Future<TextTemplateListResult> listTextTemplates({
+    int page = 1,
+    int pageSize = 24,
+    String? keyword,
+    String filter = 'all',
+  }) async {
+    final query = <String, String>{
+      'page': page.toString(),
+      'pageSize': pageSize.toString(),
+      'filter': filter,
+      if (keyword != null && keyword.trim().isNotEmpty)
+        'keyword': keyword.trim(),
+    };
+    final res = await _get('/api/admin/text-templates', query: query);
+    return TextTemplateListResult.fromMap(_map(jsonDecode(res.body)));
+  }
+
+  Future<TextTemplateItem> getTextTemplate(int id) async {
+    final res = await _get('/api/admin/text-templates/$id');
+    return TextTemplateItem.fromMap(_map(jsonDecode(res.body)));
+  }
+
+  Future<TextTemplateItem> createTextTemplate({
+    required String name,
+    String? slug,
+    String? description,
+    required String content,
+  }) async {
+    final res = await _post(
+      '/api/admin/text-templates',
+      body: {
+        'name': name,
+        if (slug != null && slug.trim().isNotEmpty) 'slug': slug.trim(),
+        if (description != null) 'description': description.trim(),
+        'content': content,
+      },
+    );
+    return TextTemplateItem.fromMap(_map(jsonDecode(res.body)));
+  }
+
+  Future<TextTemplateUpdateResult> updateTextTemplate({
+    required int id,
+    required String name,
+    String? slug,
+    String? description,
+    required String content,
+  }) async {
+    final res = await _put(
+      '/api/admin/text-templates/$id',
+      body: {
+        'name': name,
+        if (slug != null && slug.trim().isNotEmpty) 'slug': slug.trim(),
+        if (description != null) 'description': description.trim(),
+        'content': content,
+      },
+    );
+    return TextTemplateUpdateResult.fromMap(_map(jsonDecode(res.body)));
+  }
+
+  Future<void> deleteTextTemplate(int id, {bool force = false}) async {
+    await _delete(
+      force
+          ? '/api/admin/text-templates/$id?force=true'
+          : '/api/admin/text-templates/$id',
+    );
+  }
+
+  Future<TextTemplateScanResult> scanTextTemplates() async {
+    final res = await _post('/api/admin/text-templates/scan', body: const {});
+    return TextTemplateScanResult.fromMap(_map(jsonDecode(res.body)));
+  }
+
   Future<({Uint8List bytes, String mimeType, String fileName})>
   downloadExternalImage(String imageUrl) async {
     final uri = Uri.parse(imageUrl.trim());
