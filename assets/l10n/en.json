@@ -1031,5 +1031,10 @@
   "text_template_deleted": "Template deleted",
   "text_template_shortcode_copied": "Shortcode copied",
   "text_template_delete_confirm": "Delete template?",
-  "text_template_force_delete": "Force Delete"
+  "text_template_force_delete": "Force Delete",
+  "search_or_create_category": "Search or create category...",
+  "search_or_create_tag": "Search or create tag...",
+  "create_item_action": "Create",
+  "no_matching_items": "No matches",
+  "primary_category_badge": "Primary"
 }

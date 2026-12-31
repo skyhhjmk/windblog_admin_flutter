@@ -596,7 +596,10 @@ class _PostEditorPageState extends State<PostEditorPage>
   EditorDraft _buildDraft() {
     final title = titleCtrl.text;
     final summary = summaryCtrl.text;
-    final content = contentCtrl.text;
+    final content = contentCtrl is MarkdownSyntaxController
+        ? (contentCtrl as MarkdownSyntaxController)
+              .resolveTextWithPendingReplacements()
+        : contentCtrl.text;
     return EditorDraft(
       baseUrl: widget.api.normalizeBaseUrl(widget.api.baseUrl),
       postId: _currentDetail?.id,
@@ -1425,6 +1428,9 @@ class _PostEditorPageState extends State<PostEditorPage>
 
   Future<bool> _save({bool force = false}) async {
     final priorPostId = _currentDetail?.id;
+    if (contentCtrl is MarkdownSyntaxController) {
+      (contentCtrl as MarkdownSyntaxController).flushPendingReplacements();
+    }
     final finalContent = contentCtrl.text.trim();
     _titles['zh-cn'] = titleCtrl.text.trim();
     _summaries['zh-cn'] = summaryCtrl.text.trim();
@@ -4855,104 +4861,206 @@ class _PostEditorPageState extends State<PostEditorPage>
     );
   }
 
+  int _categoryDepth(CategoryItem cat, Map<int, CategoryItem> byId) {
+    if (cat.path.isNotEmpty) {
+      final dotCount = '.'.allMatches(cat.path).length;
+      if (dotCount > 0) return dotCount;
+    }
+    var depth = 0;
+    var parentId = cat.parentId;
+    final visited = <int>{cat.id};
+    while (parentId != null && depth < 6 && visited.add(parentId)) {
+      final parent = byId[parentId];
+      if (parent == null) break;
+      depth++;
+      parentId = parent.parentId;
+    }
+    return depth;
+  }
+
+  Future<TaxonomyOption?> _createCategoryInline(String rawName) async {
+    final trimmed = rawName.trim();
+    if (trimmed.isEmpty) return null;
+    try {
+      final created = await widget.api.createCategory(
+        CategoryCreateRequest(
+          slug: '',
+          name: <String, String>{'zh-cn': trimmed},
+        ),
+      );
+      if (!mounted) return null;
+      setState(() {
+        if (!_categories.any((cat) => cat.id == created.id)) {
+          _categories = [..._categories, created];
+        }
+        if (!categoryIds.contains(created.id)) {
+          categoryIds = [...categoryIds, created.id];
+          categoryId = categoryIds.first;
+        }
+        _markDirty();
+      });
+      return TaxonomyOption(
+        id: created.id,
+        label: created.displayName,
+        subtitle: created.slug != created.displayName ? created.slug : null,
+        searchTerms: [
+          ...created.name.values,
+          created.displayName,
+          created.slug,
+        ],
+        count: created.postCount,
+      );
+    } on UnauthorizedException {
+      if (mounted) {
+        AdminFeedback.error(
+          context,
+          t(context, 'token_expired', fallback: '登录已过期'),
+        );
+      }
+      return null;
+    } catch (e) {
+      if (mounted) {
+        AdminFeedback.error(context, '${t(context, 'save_failed')}$e');
+      }
+      return null;
+    }
+  }
+
+  Future<TaxonomyOption?> _createTagInline(String rawName) async {
+    final trimmed = rawName.trim();
+    if (trimmed.isEmpty) return null;
+    try {
+      final created = await widget.api.createTag(
+        TagCreateRequest(slug: '', name: <String, String>{'zh-cn': trimmed}),
+      );
+      if (!mounted) return null;
+      setState(() {
+        if (!_tags.any((tag) => tag.id == created.id)) {
+          _tags = [..._tags, created];
+        }
+        if (!tagIds.contains(created.id)) {
+          tagIds = [...tagIds, created.id];
+        }
+        _markDirty();
+      });
+      return TaxonomyOption(
+        id: created.id,
+        label: created.displayName,
+        subtitle: created.slug != created.displayName ? created.slug : null,
+        searchTerms: [
+          ...created.name.values,
+          created.displayName,
+          created.slug,
+        ],
+        count: created.postCount,
+      );
+    } on UnauthorizedException {
+      if (mounted) {
+        AdminFeedback.error(
+          context,
+          t(context, 'token_expired', fallback: '登录已过期'),
+        );
+      }
+      return null;
+    } catch (e) {
+      if (mounted) {
+        AdminFeedback.error(context, '${t(context, 'save_failed')}$e');
+      }
+      return null;
+    }
+  }
+
   Widget _buildCategoryCard() {
+    final byId = <int, CategoryItem>{for (final c in _categories) c.id: c};
+    final options = _categories.map((cat) {
+      final parent = cat.parentId == null ? null : byId[cat.parentId!];
+      final subtitle = parent != null
+          ? parent.displayName
+          : (cat.slug != cat.displayName ? cat.slug : null);
+      return TaxonomyOption(
+        id: cat.id,
+        label: cat.displayName,
+        subtitle: subtitle,
+        searchTerms: [...cat.name.values, cat.displayName, cat.slug],
+        count: cat.postCount,
+        depth: _categoryDepth(cat, byId),
+      );
+    }).toList();
+
     return SectionCard(
       icon: Icons.category,
       title: t(context, 'category'),
-      child: Wrap(
-        spacing: 8,
-        runSpacing: 4,
-        children: _categories.map((cat) {
-          final selected = categoryIds.contains(cat.id);
-          return FilterChip(
-            label: Text(cat.displayName),
-            selected: selected,
-            onSelected: (value) {
-              setState(() {
-                if (value) {
-                  categoryIds = [...categoryIds, cat.id];
-                } else {
-                  categoryIds = categoryIds
-                      .where((id) => id != cat.id)
-                      .toList();
-                }
-                categoryId = categoryIds.isEmpty ? null : categoryIds.first;
-                _markDirty();
-              });
-            },
-          );
-        }).toList(),
+      trailing: categoryIds.isEmpty
+          ? null
+          : Text(
+              '${categoryIds.length}',
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: Theme.of(context).colorScheme.primary,
+              ),
+            ),
+      child: TaxonomyMultiPicker(
+        options: options,
+        selectedIds: categoryIds,
+        searchHint: t(
+          context,
+          'search_or_create_category',
+          fallback: '搜索或创建分类...',
+        ),
+        highlightFirstAsPrimary: true,
+        sortByCountWhenIdle: false,
+        itemIcon: Icons.folder_outlined,
+        onChanged: (next) {
+          setState(() {
+            categoryIds = next;
+            categoryId = categoryIds.isEmpty ? null : categoryIds.first;
+            _markDirty();
+          });
+        },
+        onCreate: _createCategoryInline,
       ),
     );
   }
 
   Widget _buildTagsCard() {
+    final options = _tags.map((tag) {
+      return TaxonomyOption(
+        id: tag.id,
+        label: tag.displayName,
+        subtitle: tag.slug != tag.displayName ? tag.slug : null,
+        searchTerms: [...tag.name.values, tag.displayName, tag.slug],
+        count: tag.postCount,
+      );
+    }).toList();
+
     return SectionCard(
       icon: Icons.label,
       title: t(context, 'tags'),
-      child: Column(
-        children: [
-          if (tagIds.isNotEmpty)
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: tagIds.map((tagId) {
-                final tag = _tags.firstWhere(
-                  (t) => t.id == tagId,
-                  orElse: () => TagItem(
-                    id: 0,
-                    slug: '',
-                    name: const {},
-                    createdAt: DateTime.now(),
-                  ),
-                );
-                return Chip(
-                  label: Text(tag.zhName, style: const TextStyle(fontSize: 11)),
-                  deleteIcon: const Icon(Icons.close, size: 14),
-                  onDeleted: () {
-                    setState(() {
-                      tagIds.remove(tagId);
-                      _markDirty();
-                    });
-                  },
-                );
-              }).toList(),
-            ),
-          const SizedBox(height: 8),
-          Container(
-            decoration: BoxDecoration(
-              border: Border.all(
-                color: Theme.of(context).colorScheme.outlineVariant,
-              ),
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: DropdownButtonHideUnderline(
-              child: DropdownButton<int?>(
-                value: null,
-                isExpanded: true,
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                hint: Text(t(context, 'add_tags')),
-                items: _tags
-                    .where((tag) => !tagIds.contains(tag.id))
-                    .map(
-                      (tag) => DropdownMenuItem<int>(
-                        value: tag.id,
-                        child: Text(tag.zhName),
-                      ),
-                    )
-                    .toList(),
-                onChanged: (v) {
-                  if (v != null) {
-                    setState(() {
-                      tagIds.add(v);
-                      _markDirty();
-                    });
-                  }
-                },
+      trailing: tagIds.isEmpty
+          ? null
+          : Text(
+              '${tagIds.length}',
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: Theme.of(context).colorScheme.primary,
               ),
             ),
-          ),
-        ],
+      child: TaxonomyMultiPicker(
+        options: options,
+        selectedIds: tagIds,
+        searchHint: t(context, 'search_or_create_tag', fallback: '搜索或创建标签...'),
+        highlightFirstAsPrimary: false,
+        sortByCountWhenIdle: true,
+        itemIcon: Icons.tag,
+        onChanged: (next) {
+          setState(() {
+            tagIds = next;
+            _markDirty();
+          });
+        },
+        onCreate: _createTagInline,
       ),
     );
   }
@@ -5221,6 +5329,7 @@ class _PostTranslationDialogState extends State<_PostTranslationDialog> {
   late String _targetLanguage;
   PostTranslationResult? _translation;
   bool _isTranslating = false;
+  String _translationProgress = '';
 
   List<String> get _sourceLanguages {
     final languages = <String>{
@@ -5310,15 +5419,27 @@ class _PostTranslationDialogState extends State<_PostTranslationDialog> {
       return;
     }
 
-    setState(() => _isTranslating = true);
+    setState(() {
+      _isTranslating = true;
+      _translationProgress = '';
+    });
     try {
-      final result = await widget.api.translatePost(
+      final result = await widget.api.translatePostStream(
         widget.postId,
         sourceLanguage: _sourceLanguage,
         targetLanguage: targetLanguage,
         title: _titleController.text,
         summary: _summaryController.text,
         contentMarkdown: _contentController.text,
+        onProgress: (message, completedChunks, totalChunks) {
+          if (!mounted) return;
+          final label = message.isNotEmpty
+              ? message
+              : (totalChunks > 0 ? '$completedChunks/$totalChunks' : '');
+          if (label.isNotEmpty && label != _translationProgress) {
+            setState(() => _translationProgress = label);
+          }
+        },
       );
       if (!mounted) return;
       var slug = result.slug.trim();
@@ -5339,10 +5460,14 @@ class _PostTranslationDialogState extends State<_PostTranslationDialog> {
         _translatedContentController.text = result.contentMarkdown;
         _translatedSlugController.text = slug;
         _isTranslating = false;
+        _translationProgress = '';
       });
     } catch (error) {
       if (!mounted) return;
-      setState(() => _isTranslating = false);
+      setState(() {
+        _isTranslating = false;
+        _translationProgress = '';
+      });
       AdminFeedback.showSnackBar(
         context,
         SnackBar(content: Text('${t(context, 'translation_failed')}: $error')),
@@ -5688,7 +5813,11 @@ class _PostTranslationDialogState extends State<_PostTranslationDialog> {
                   child: CircularProgressIndicator(strokeWidth: 2),
                 )
               : const Icon(Icons.auto_awesome),
-          label: Text(t(context, 'translate_with_ai')),
+          label: Text(
+            _isTranslating && _translationProgress.isNotEmpty
+                ? _translationProgress
+                : t(context, 'translate_with_ai'),
+          ),
         ),
         FilledButton(
           onPressed: _translation == null || _isTranslating ? null : _apply,

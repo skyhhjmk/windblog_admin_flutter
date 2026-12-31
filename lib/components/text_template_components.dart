@@ -465,6 +465,7 @@ class _TextTemplateEditorDialogState extends State<TextTemplateEditorDialog> {
 
   Future<void> _save() async {
     final name = _nameCtrl.text.trim();
+    _contentCtrl.flushPendingReplacements();
     final content = _contentCtrl.text;
     if (name.isEmpty) {
       setState(() => _error = '模板名称不能为空');
@@ -878,11 +879,7 @@ class TextTemplateReferencesDialog extends StatelessWidget {
                             if (context.mounted) {
                               AdminFeedback.error(
                                 context,
-                                t(
-                                  context,
-                                  'token_expired',
-                                  fallback: '登录已过期',
-                                ),
+                                t(context, 'token_expired', fallback: '登录已过期'),
                               );
                             }
                           },

@@ -1006,6 +1006,89 @@ class AdminApiClient {
     return PostTranslationResult.fromMap(_map(jsonDecode(res.body)));
   }
 
+  Future<PostTranslationResult> translatePostStream(
+    int postId, {
+    required String sourceLanguage,
+    required String targetLanguage,
+    required String title,
+    required String summary,
+    required String contentMarkdown,
+    void Function(String message, int completedChunks, int totalChunks)?
+    onProgress,
+  }) async {
+    final requestBaseUrl = normalizeBaseUrl(baseUrl);
+    final uri = Uri.parse(
+      '$requestBaseUrl/api/admin/posts/$postId/translation/stream',
+    );
+    final client = http.Client();
+    try {
+      final response = await _sendStreamWithSessionRecovery(
+        requestBaseUrl: requestBaseUrl,
+        send: () {
+          final request = http.Request('POST', uri);
+          final headers = _headers(true);
+          headers['Accept'] = 'text/event-stream';
+          request.headers.addAll(headers);
+          request.body = jsonEncode({
+            'sourceLanguage': sourceLanguage,
+            'targetLanguage': targetLanguage,
+            'title': title,
+            'summary': summary,
+            'contentMarkdown': contentMarkdown,
+          });
+          return client.send(request);
+        },
+      );
+      if (response.statusCode == 404 || response.statusCode == 405) {
+        return await translatePost(
+          postId,
+          sourceLanguage: sourceLanguage,
+          targetLanguage: targetLanguage,
+          title: title,
+          summary: summary,
+          contentMarkdown: contentMarkdown,
+        );
+      }
+      if (response.statusCode >= 400) {
+        final body = await response.stream.bytesToString();
+        throw Exception('AI 翻译失败: $body');
+      }
+      PostTranslationResult? finalResult;
+      await for (final line
+          in response.stream
+              .transform(utf8.decoder)
+              .transform(const LineSplitter())) {
+        final trimmed = line.trim();
+        if (trimmed.isEmpty || trimmed.startsWith(':')) continue;
+        String data = trimmed;
+        if (trimmed.startsWith('data:')) {
+          data = trimmed.substring(5).trim();
+        }
+        if (data.isEmpty || data == '[DONE]') continue;
+        final decoded = jsonDecode(data);
+        if (decoded is! Map<String, dynamic>) continue;
+        final type = decoded['type'];
+        if (type == 'error') {
+          throw Exception(decoded['content'] ?? 'AI 翻译失败');
+        }
+        if (type == 'progress') {
+          final message = decoded['message']?.toString() ?? '';
+          final completed = (decoded['completedChunks'] as num?)?.toInt() ?? 0;
+          final total = (decoded['totalChunks'] as num?)?.toInt() ?? 0;
+          onProgress?.call(message, completed, total);
+        } else if (type == 'result') {
+          finalResult = PostTranslationResult.fromMap(_map(decoded['data']));
+        }
+      }
+      if (finalResult == null) {
+        throw Exception('AI 翻译流未返回结果');
+      }
+      return finalResult;
+    } finally {
+      client.close();
+    }
+  }
+
   Future<PostDetail> savePostTranslation(
     int postId, {
     required String targetLanguage,

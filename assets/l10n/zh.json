@@ -1031,5 +1031,10 @@
   "text_template_deleted": "模板已删除",
   "text_template_shortcode_copied": "短代码已复制",
   "text_template_delete_confirm": "确认删除模板",
-  "text_template_force_delete": "强制删除"
+  "text_template_force_delete": "强制删除",
+  "search_or_create_category": "搜索或创建分类...",
+  "search_or_create_tag": "搜索或创建标签...",
+  "create_item_action": "创建",
+  "no_matching_items": "无匹配项",
+  "primary_category_badge": "主"
 }

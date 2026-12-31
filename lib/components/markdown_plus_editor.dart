@@ -321,8 +321,336 @@ Map<String, Object?> analyzeMarkdownOutline(String text) {
   };
 }
 
+class PendingAnchorReplacement {
+  const PendingAnchorReplacement({
+    required this.anchor,
+    this.fallbackAnchor,
+    required this.replacement,
+  });
+
+  final String anchor;
+  final String? fallbackAnchor;
+  final String replacement;
+}
+
+class EditorAnchorReplacementQueue {
+  EditorAnchorReplacementQueue({
+    required TextEditingController controller,
+    required bool Function() isFocused,
+    this.onChanged,
+    this.idleDelay = const Duration(milliseconds: 450),
+    DateTime Function()? now,
+  }) : _controller = controller,
+       _isFocused = isFocused,
+       _now = now ?? DateTime.now,
+       _lastObservedValue = controller.value;
+
+  TextEditingController _controller;
+  final bool Function() _isFocused;
+  final VoidCallback? onChanged;
+  final Duration idleDelay;
+  final DateTime Function() _now;
+
+  final List<PendingAnchorReplacement> _pending = [];
+  Timer? _flushTimer;
+  DateTime? _lastTypingActivityAt;
+  int _typingGeneration = 0;
+  bool _isApplying = false;
+  bool _disposed = false;
+  TextEditingValue _lastObservedValue;
+
+  bool get hasPending => _pending.isNotEmpty;
+  bool get isApplying => _isApplying;
+
+  static bool isImeComposing(TextEditingValue value) =>
+      value.composing.isValid && !value.composing.isCollapsed;
+
+  static TextEditingValue applyReplacementsToValue(
+    TextEditingValue initialValue,
+    Iterable<PendingAnchorReplacement> replacements, {
+    void Function()? onMatched,
+  }) {
+    var text = initialValue.text;
+    var selection = initialValue.selection;
+    var composing = initialValue.composing;
+    var matched = false;
+
+    for (final entry in replacements) {
+      var index = text.indexOf(entry.anchor);
+      var anchorLength = entry.anchor.length;
+      if (index < 0 &&
+          entry.fallbackAnchor != null &&
+          entry.fallbackAnchor!.isNotEmpty) {
+        index = text.indexOf(entry.fallbackAnchor!);
+        anchorLength = entry.fallbackAnchor!.length;
+      }
+      if (index < 0) continue;
+
+      matched = true;
+      final end = index + anchorLength;
+      final replacement = entry.replacement;
+      text = text.replaceRange(index, end, replacement);
+      final delta = replacement.length - anchorLength;
+
+      int mapOffset(int offset) {
+        if (offset <= index) return offset;
+        if (offset >= end) return offset + delta;
+        return index + replacement.length;
+      }
+
+      if (selection.isValid) {
+        selection = TextSelection(
+          baseOffset: mapOffset(selection.baseOffset).clamp(0, text.length),
+          extentOffset: mapOffset(selection.extentOffset).clamp(0, text.length),
+          affinity: selection.affinity,
+          isDirectional: selection.isDirectional,
+        );
+      } else {
+        selection = TextSelection.collapsed(offset: index + replacement.length);
+      }
+
+      if (composing.isValid && !composing.isCollapsed) {
+        final overlaps = composing.start < end && composing.end > index;
+        if (overlaps) {
+          composing = TextRange.empty;
+        } else {
+          final nextStart = mapOffset(composing.start).clamp(0, text.length);
+          final nextEnd = mapOffset(
+            composing.end,
+          ).clamp(nextStart, text.length);
+          composing = nextStart == nextEnd
+              ? TextRange.empty
+              : TextRange(start: nextStart, end: nextEnd);
+        }
+      } else {
+        composing = TextRange.empty;
+      }
+    }
+
+    if (!matched) return initialValue;
+    onMatched?.call();
+    return TextEditingValue(
+      text: text,
+      selection: selection,
+      composing: composing,
+    );
+  }
+
+  bool isWithinTypingCooldown() {
+    final last = _lastTypingActivityAt;
+    if (last == null) return false;
+    return _now().difference(last) < idleDelay;
+  }
+
+  bool canApplyImmediately({required bool deferWhileTyping}) {
+    if (isImeComposing(_controller.value)) return false;
+    if (deferWhileTyping && _isFocused() && isWithinTypingCooldown()) {
+      return false;
+    }
+    return true;
+  }
+
+  bool enqueueOrApply(
+    PendingAnchorReplacement entry, {
+    bool deferWhileTyping = true,
+  }) {
+    if (_disposed) return false;
+    if (_pending.isEmpty &&
+        canApplyImmediately(deferWhileTyping: deferWhileTyping)) {
+      return _applyBatch([entry]);
+    }
+    final projectedText = resolveText(_controller.value.text);
+    final hasPrimary = projectedText.contains(entry.anchor);
+    final hasFallback =
+        entry.fallbackAnchor != null &&
+        entry.fallbackAnchor!.isNotEmpty &&
+        projectedText.contains(entry.fallbackAnchor!);
+    if (!hasPrimary && !hasFallback) {
+      return false;
+    }
+    _pending.add(entry);
+    _scheduleFlushIfReady();
+    return true;
+  }
+
+  void noteTypingActivity() {
+    if (_disposed) return;
+    _typingGeneration++;
+    _lastTypingActivityAt = _now();
+    if (_pending.isNotEmpty) {
+      _scheduleFlushIfReady();
+    }
+  }
+
+  void onControllerValueChanged() {
+    if (_disposed) return;
+    final current = _controller.value;
+    if (_isApplying) {
+      _lastObservedValue = current;
+      return;
+    }
+    if (current.text != _lastObservedValue.text ||
+        current.composing != _lastObservedValue.composing) {
+      _lastObservedValue = current;
+      _typingGeneration++;
+      _lastTypingActivityAt = _now();
+      if (_pending.isNotEmpty) {
+        _scheduleFlushIfReady();
+      }
+      return;
+    }
+    _lastObservedValue = current;
+  }
+
+  void onFocusChanged() {
+    if (_disposed) return;
+    if (!_isFocused() && _pending.isNotEmpty) {
+      _scheduleFlushIfReady();
+    }
+  }
+
+  void runProgrammaticEdit(VoidCallback action) {
+    _isApplying = true;
+    try {
+      action();
+    } finally {
+      _isApplying = false;
+      if (!_disposed) {
+        _lastObservedValue = _controller.value;
+      }
+    }
+  }
+
+  void _scheduleFlushIfReady() {
+    _flushTimer?.cancel();
+    _flushTimer = null;
+    if (_disposed || _pending.isEmpty) return;
+    if (isImeComposing(_controller.value)) return;
+    if (!_isFocused()) {
+      scheduleMicrotask(() {
+        if (_disposed || _pending.isEmpty || _isFocused()) return;
+        flush(force: false);
+      });
+      return;
+    }
+    final last = _lastTypingActivityAt;
+    final Duration remaining;
+    if (last == null) {
+      remaining = idleDelay;
+    } else {
+      final elapsed = _now().difference(last);
+      final diff = idleDelay - elapsed;
+      remaining = diff.isNegative ? Duration.zero : diff;
+    }
+    final expectedGeneration = _typingGeneration;
+    _flushTimer = Timer(remaining, () {
+      _flushTimer = null;
+      if (_disposed || _pending.isEmpty) return;
+      if (isImeComposing(_controller.value)) return;
+      if (_isFocused() && _typingGeneration != expectedGeneration) {
+        _scheduleFlushIfReady();
+        return;
+      }
+      flush(force: false);
+    });
+  }
+
+  bool flush({bool force = false}) {
+    if (_disposed || _pending.isEmpty) return false;
+    if (!force && isImeComposing(_controller.value)) return false;
+    _flushTimer?.cancel();
+    _flushTimer = null;
+    final batch = List<PendingAnchorReplacement>.from(_pending);
+    _pending.clear();
+    return _applyBatch(batch);
+  }
+
+  bool _applyBatch(List<PendingAnchorReplacement> batch) {
+    var matched = false;
+    final currentValue = _controller.value;
+    final nextValue = applyReplacementsToValue(
+      currentValue,
+      batch,
+      onMatched: () => matched = true,
+    );
+    if (matched && nextValue != currentValue) {
+      runProgrammaticEdit(() {
+        _controller.value = nextValue;
+      });
+      onChanged?.call();
+    }
+    return matched;
+  }
+
+  String resolveText(String sourceText) {
+    var text = sourceText;
+    for (final entry in _pending) {
+      var index = text.indexOf(entry.anchor);
+      var anchorLength = entry.anchor.length;
+      if (index < 0 &&
+          entry.fallbackAnchor != null &&
+          entry.fallbackAnchor!.isNotEmpty) {
+        index = text.indexOf(entry.fallbackAnchor!);
+        anchorLength = entry.fallbackAnchor!.length;
+      }
+      if (index < 0) continue;
+      text = text.replaceRange(index, index + anchorLength, entry.replacement);
+    }
+    return text;
+  }
+
+  void updateController(TextEditingController nextController) {
+    _flushTimer?.cancel();
+    _flushTimer = null;
+    _pending.clear();
+    _controller = nextController;
+    _lastObservedValue = nextController.value;
+    _lastTypingActivityAt = null;
+  }
+
+  void dispose() {
+    _disposed = true;
+    _flushTimer?.cancel();
+    _flushTimer = null;
+    _pending.clear();
+  }
+}
+
 class MarkdownSyntaxController extends TextEditingController {
   MarkdownSyntaxController({super.text});
+
+  bool Function()? _hasPendingReplacementsDelegate;
+  bool Function({bool force})? _flushPendingReplacementsDelegate;
+  String Function()? _resolveTextWithPendingReplacementsDelegate;
+
+  bool get hasPendingReplacements =>
+      _hasPendingReplacementsDelegate?.call() ?? false;
+
+  bool flushPendingReplacements({bool force = true}) =>
+      _flushPendingReplacementsDelegate?.call(force: force) ?? false;
+
+  String resolveTextWithPendingReplacements() =>
+      _resolveTextWithPendingReplacementsDelegate?.call() ?? text;
+
+  void _attachPendingReplacementDelegate({
+    required bool Function() hasPending,
+    required bool Function({bool force}) flush,
+    required String Function() resolveText,
+  }) {
+    _hasPendingReplacementsDelegate = hasPending;
+    _flushPendingReplacementsDelegate = flush;
+    _resolveTextWithPendingReplacementsDelegate = resolveText;
+  }
+
+  void _detachPendingReplacementDelegate({
+    required bool Function({bool force}) flush,
+  }) {
+    if (_flushPendingReplacementsDelegate == flush) {
+      _hasPendingReplacementsDelegate = null;
+      _flushPendingReplacementsDelegate = null;
+      _resolveTextWithPendingReplacementsDelegate = null;
+    }
+  }
 
   @override
   TextSpan buildTextSpan({
@@ -347,45 +675,79 @@ class MarkdownSyntaxController extends TextEditingController {
         _SyntaxHighlightMatch(m.start, m.end, m.group(0)!, true),
     ]..sort((a, b) => a.start.compareTo(b.start));
 
+    final hasComposing =
+        withComposing &&
+        value.isComposingRangeValid &&
+        !value.composing.isCollapsed;
+    final composingStart = hasComposing ? value.composing.start : -1;
+    final composingEnd = hasComposing ? value.composing.end : -1;
+
     final List<InlineSpan> spans = [];
+
+    void addSegment(int start, int end, TextStyle? segmentStyle) {
+      if (start >= end) return;
+      if (!hasComposing || end <= composingStart || start >= composingEnd) {
+        spans.add(
+          TextSpan(text: text.substring(start, end), style: segmentStyle),
+        );
+        return;
+      }
+      final overlapStart = max(start, composingStart);
+      final overlapEnd = min(end, composingEnd);
+      if (overlapStart > start) {
+        spans.add(
+          TextSpan(
+            text: text.substring(start, overlapStart),
+            style: segmentStyle,
+          ),
+        );
+      }
+      spans.add(
+        TextSpan(
+          text: text.substring(overlapStart, overlapEnd),
+          style:
+              segmentStyle?.merge(
+                const TextStyle(decoration: TextDecoration.underline),
+              ) ??
+              const TextStyle(decoration: TextDecoration.underline),
+        ),
+      );
+      if (overlapEnd < end) {
+        spans.add(
+          TextSpan(text: text.substring(overlapEnd, end), style: segmentStyle),
+        );
+      }
+    }
+
     int lastMatchEnd = 0;
 
     for (final match in matches) {
       if (match.start < lastMatchEnd) continue;
       if (match.start > lastMatchEnd) {
-        spans.add(
-          TextSpan(
-            text: text.substring(lastMatchEnd, match.start),
-            style: style,
-          ),
-        );
+        addSegment(lastMatchEnd, match.start, style);
       }
 
-      spans.add(
-        TextSpan(
-          text: match.text,
-          // Style only — no recognizer attached here
-          style: match.isTemplate
-              ? style?.copyWith(
-                  color: templateColor,
-                  fontWeight: FontWeight.w600,
-                  backgroundColor: templateColor.withValues(
-                    alpha: isDark ? 0.16 : 0.10,
-                  ),
-                )
-              : style?.copyWith(
-                  color: linkColor,
-                  decoration: TextDecoration.underline,
-                  decorationColor: underlineColor,
-                ),
-        ),
-      );
+      // Style only — no recognizer attached here
+      final matchStyle = match.isTemplate
+          ? style?.copyWith(
+              color: templateColor,
+              fontWeight: FontWeight.w600,
+              backgroundColor: templateColor.withValues(
+                alpha: isDark ? 0.16 : 0.10,
+              ),
+            )
+          : style?.copyWith(
+              color: linkColor,
+              decoration: TextDecoration.underline,
+              decorationColor: underlineColor,
+            );
+      addSegment(match.start, match.end, matchStyle);
 
       lastMatchEnd = match.end;
     }
 
     if (lastMatchEnd < text.length) {
-      spans.add(TextSpan(text: text.substring(lastMatchEnd), style: style));
+      addSegment(lastMatchEnd, text.length, style);
     }
 
     return TextSpan(style: style, children: spans);
@@ -434,6 +796,7 @@ class _MarkdownPlusEditorState extends State<MarkdownPlusEditor>
       GlobalKey<EditableTextState>();
   late final TextSelectionGestureDetectorBuilder
   _selectionGestureDetectorBuilder;
+  late final EditorAnchorReplacementQueue _anchorReplacer;
   ScrollController? _internalScrollController;
   final ScrollController _previewScrollController = SmoothScrollController();
   final GlobalKey _previewListKey = GlobalKey();
@@ -476,6 +839,14 @@ class _MarkdownPlusEditorState extends State<MarkdownPlusEditor>
     }
     _previewBlocks = _splitMarkdownBlocks(_lastText);
     _editorScrollController.addListener(_onEditorScroll);
+    _anchorReplacer = EditorAnchorReplacementQueue(
+      controller: widget.controller,
+      isFocused: () => _focusNode.hasFocus,
+      onChanged: () => widget.onChanged?.call(),
+    );
+    widget.controller.addListener(_anchorReplacer.onControllerValueChanged);
+    _focusNode.addListener(_anchorReplacer.onFocusChanged);
+    _attachAnchorDelegate(widget.controller);
     widget.controller.addListener(_scheduleDocumentAnalysis);
     widget.controller.addListener(_onSelectionChanged);
     _scheduleDocumentAnalysis(immediate: true);
@@ -954,7 +1325,9 @@ class _MarkdownPlusEditorState extends State<MarkdownPlusEditor>
       final mode = forcedCastMode ?? await _promptCastInsertMode(uploadName);
       if (!mounted) return;
       if (mode == null) {
-        if (marker != null) _replacePasteAnchor(marker, '');
+        if (marker != null) {
+          _replacePasteAnchor(marker, '', deferWhileTyping: false);
+        }
         return;
       }
       if (mode == CastInsertMode.editInNleThenBlock) {
@@ -966,7 +1339,9 @@ class _MarkdownPlusEditorState extends State<MarkdownPlusEditor>
           exportButtonLabel: '上传并作为 Asciinema 块插入',
         );
         if (!mounted || edited == null) {
-          if (marker != null) _replacePasteAnchor(marker, '');
+          if (marker != null) {
+            _replacePasteAnchor(marker, '', deferWhileTyping: false);
+          }
           return;
         }
         uploadBytes = Uint8List.fromList(utf8.encode(edited.castContent));
@@ -981,7 +1356,9 @@ class _MarkdownPlusEditorState extends State<MarkdownPlusEditor>
           forcedModel3dMode ?? await _promptModel3dInsertMode(uploadName);
       if (!mounted) return;
       if (mode == null) {
-        if (marker != null) _replacePasteAnchor(marker, '');
+        if (marker != null) {
+          _replacePasteAnchor(marker, '', deferWhileTyping: false);
+        }
         return;
       }
       if (mode == Model3dInsertMode.model3dBlock) {
@@ -998,10 +1375,15 @@ class _MarkdownPlusEditorState extends State<MarkdownPlusEditor>
         ? '（图片上传处理中：$uploadName）'
         : '（文件上传处理中：$uploadName）';
     final pasteMarker = marker ?? _newPasteMarker();
-    final uploadAnchor = '$pasteMarker$placeholder\n';
+    final uploadToken = '$pasteMarker$placeholder';
+    final uploadAnchor = '$uploadToken\n';
     if (marker == null) {
       _replaceCurrentSelection(uploadAnchor);
-    } else if (!_replacePasteAnchor(marker, uploadAnchor)) {
+    } else if (!_replacePasteAnchor(
+      marker,
+      uploadAnchor,
+      deferWhileTyping: false,
+    )) {
       return;
     }
 
@@ -1027,15 +1409,23 @@ class _MarkdownPlusEditorState extends State<MarkdownPlusEditor>
                 )
               : _markdownReferenceForMedia(item, fallbackName: uploadName);
           if (item.processingStatus == 'COMPLETED' && reference.isNotEmpty) {
-            _replacePasteAnchor(uploadAnchor, reference);
+            if (reference.endsWith('\n')) {
+              _replacePasteAnchor(
+                uploadAnchor,
+                reference,
+                fallbackAnchor: uploadToken,
+              );
+            } else {
+              _replacePasteAnchor(uploadToken, reference);
+            }
           } else {
-            _replacePasteAnchor(uploadAnchor, '');
+            _replacePasteAnchor(uploadAnchor, '', fallbackAnchor: uploadToken);
           }
         },
       );
     } catch (e) {
       if (mounted) {
-        _replacePasteAnchor(uploadAnchor, '');
+        _replacePasteAnchor(uploadAnchor, '', fallbackAnchor: uploadToken);
       }
     }
   }
@@ -1047,12 +1437,87 @@ class _MarkdownPlusEditorState extends State<MarkdownPlusEditor>
     return markdownMediaReference(item, fallbackName: fallbackName);
   }
 
+  static final Set<LogicalKeyboardKey> _nonTypingKeys = <LogicalKeyboardKey>{
+    LogicalKeyboardKey.shiftLeft,
+    LogicalKeyboardKey.shiftRight,
+    LogicalKeyboardKey.controlLeft,
+    LogicalKeyboardKey.controlRight,
+    LogicalKeyboardKey.altLeft,
+    LogicalKeyboardKey.altRight,
+    LogicalKeyboardKey.metaLeft,
+    LogicalKeyboardKey.metaRight,
+    LogicalKeyboardKey.capsLock,
+    LogicalKeyboardKey.numLock,
+    LogicalKeyboardKey.scrollLock,
+    LogicalKeyboardKey.arrowUp,
+    LogicalKeyboardKey.arrowDown,
+    LogicalKeyboardKey.arrowLeft,
+    LogicalKeyboardKey.arrowRight,
+    LogicalKeyboardKey.home,
+    LogicalKeyboardKey.end,
+    LogicalKeyboardKey.pageUp,
+    LogicalKeyboardKey.pageDown,
+    LogicalKeyboardKey.escape,
+    LogicalKeyboardKey.printScreen,
+    LogicalKeyboardKey.insert,
+    LogicalKeyboardKey.fn,
+    LogicalKeyboardKey.superKey,
+    LogicalKeyboardKey.f1,
+    LogicalKeyboardKey.f2,
+    LogicalKeyboardKey.f3,
+    LogicalKeyboardKey.f4,
+    LogicalKeyboardKey.f5,
+    LogicalKeyboardKey.f6,
+    LogicalKeyboardKey.f7,
+    LogicalKeyboardKey.f8,
+    LogicalKeyboardKey.f9,
+    LogicalKeyboardKey.f10,
+    LogicalKeyboardKey.f11,
+    LogicalKeyboardKey.f12,
+  };
+
+  static bool _isTypingKeyEvent(KeyEvent event, HardwareKeyboard keyboard) {
+    if (event is! KeyDownEvent && event is! KeyRepeatEvent) return false;
+    if (keyboard.isControlPressed ||
+        keyboard.isMetaPressed ||
+        keyboard.isAltPressed) {
+      return false;
+    }
+    return !_nonTypingKeys.contains(event.logicalKey);
+  }
+
+  void _attachAnchorDelegate(TextEditingController controller) {
+    if (controller is MarkdownSyntaxController) {
+      controller._attachPendingReplacementDelegate(
+        hasPending: () => _anchorReplacer.hasPending,
+        flush: _anchorReplacer.flush,
+        resolveText: () => _anchorReplacer.resolveText(controller.text),
+      );
+    }
+  }
+
+  void _detachAnchorDelegate(TextEditingController controller) {
+    if (controller is MarkdownSyntaxController) {
+      controller._detachPendingReplacementDelegate(
+        flush: _anchorReplacer.flush,
+      );
+    }
+  }
+
   KeyEventResult _handleEditorKeyEvent(FocusNode node, KeyEvent event) {
-    if (kIsWeb || !_focusNode.hasFocus || event is! KeyDownEvent) {
+    if (!_focusNode.hasFocus) {
       return KeyEventResult.ignored;
     }
 
     final keyboard = HardwareKeyboard.instance;
+    if (_isTypingKeyEvent(event, keyboard)) {
+      _anchorReplacer.noteTypingActivity();
+    }
+
+    if (kIsWeb || event is! KeyDownEvent) {
+      return KeyEventResult.ignored;
+    }
+
     final isPasteShortcut =
         event.logicalKey == LogicalKeyboardKey.keyV &&
         (keyboard.isControlPressed || keyboard.isMetaPressed);
@@ -1101,7 +1566,13 @@ class _MarkdownPlusEditorState extends State<MarkdownPlusEditor>
         // An unavailable clipboard leaves the original selection unchanged.
       }
     }
-    if (mounted) _replacePasteAnchor(marker, text ?? selectedText);
+    if (mounted) {
+      _replacePasteAnchor(
+        marker,
+        text ?? selectedText,
+        deferWhileTyping: false,
+      );
+    }
   }
 
   String _clipboardFileName(String? fileName, String mimeType) {
@@ -1126,59 +1597,41 @@ class _MarkdownPlusEditorState extends State<MarkdownPlusEditor>
   }
 
   void _replaceCurrentSelection(String replacement) {
-    final value = widget.controller.value;
-    final text = value.text;
-    final selection = value.selection;
-    final start = selection.isValid
-        ? selection.start.clamp(0, text.length)
-        : text.length;
-    final end = selection.isValid
-        ? selection.end.clamp(start, text.length)
-        : start;
-    final newText = text.replaceRange(start, end, replacement);
-    widget.controller.value = value.copyWith(
-      text: newText,
-      selection: TextSelection.collapsed(offset: start + replacement.length),
-      composing: TextRange.empty,
-    );
+    _anchorReplacer.runProgrammaticEdit(() {
+      final value = widget.controller.value;
+      final text = value.text;
+      final selection = value.selection;
+      final start = selection.isValid
+          ? selection.start.clamp(0, text.length)
+          : text.length;
+      final end = selection.isValid
+          ? selection.end.clamp(start, text.length)
+          : start;
+      final newText = text.replaceRange(start, end, replacement);
+      widget.controller.value = value.copyWith(
+        text: newText,
+        selection: TextSelection.collapsed(offset: start + replacement.length),
+        composing: TextRange.empty,
+      );
+    });
     _focusNode.requestFocus();
     widget.onChanged?.call();
   }
 
-  bool _replacePasteAnchor(String anchor, String replacement) {
-    final value = widget.controller.value;
-    final index = value.text.indexOf(anchor);
-    if (index < 0) return false;
-
-    final end = index + anchor.length;
-    final newText = value.text.replaceRange(index, end, replacement);
-    final delta = replacement.length - anchor.length;
-    final currentSelection = value.selection;
-    int mapOffset(int offset) {
-      if (offset <= index) return offset;
-      if (offset >= end) return offset + delta;
-      return index + replacement.length;
-    }
-
-    final selection = currentSelection.isValid
-        ? TextSelection(
-            baseOffset: mapOffset(
-              currentSelection.baseOffset,
-            ).clamp(0, newText.length),
-            extentOffset: mapOffset(
-              currentSelection.extentOffset,
-            ).clamp(0, newText.length),
-            affinity: currentSelection.affinity,
-            isDirectional: currentSelection.isDirectional,
-          )
-        : TextSelection.collapsed(offset: index + replacement.length);
-    widget.controller.value = value.copyWith(
-      text: newText,
-      selection: selection,
-      composing: TextRange.empty,
+  bool _replacePasteAnchor(
+    String anchor,
+    String replacement, {
+    String? fallbackAnchor,
+    bool deferWhileTyping = true,
+  }) {
+    return _anchorReplacer.enqueueOrApply(
+      PendingAnchorReplacement(
+        anchor: anchor,
+        fallbackAnchor: fallbackAnchor,
+        replacement: replacement,
+      ),
+      deferWhileTyping: deferWhileTyping,
     );
-    widget.onChanged?.call();
-    return true;
   }
 
   Widget _buildEditorContextMenu(
@@ -1200,7 +1653,9 @@ class _MarkdownPlusEditorState extends State<MarkdownPlusEditor>
 
     final selection = widget.controller.selection;
     final hasSelection =
-        selection.isValid && !selection.isCollapsed && widget.controller.text.isNotEmpty;
+        selection.isValid &&
+        !selection.isCollapsed &&
+        widget.controller.text.isNotEmpty;
     final buttonItems = <ContextMenuButtonItem>[
       for (final item in items)
         if (item.type != ContextMenuButtonType.paste) item,
@@ -1495,8 +1950,15 @@ class _MarkdownPlusEditorState extends State<MarkdownPlusEditor>
       _editorScrollController.addListener(_onEditorScroll);
     }
     if (widget.controller != oldWidget.controller) {
+      _detachAnchorDelegate(oldWidget.controller);
+      oldWidget.controller.removeListener(
+        _anchorReplacer.onControllerValueChanged,
+      );
       oldWidget.controller.removeListener(_scheduleDocumentAnalysis);
       oldWidget.controller.removeListener(_onSelectionChanged);
+      _anchorReplacer.updateController(widget.controller);
+      widget.controller.addListener(_anchorReplacer.onControllerValueChanged);
+      _attachAnchorDelegate(widget.controller);
       widget.controller.addListener(_scheduleDocumentAnalysis);
       widget.controller.addListener(_onSelectionChanged);
       _lastText = widget.controller.text;
@@ -1511,8 +1973,12 @@ class _MarkdownPlusEditorState extends State<MarkdownPlusEditor>
 
   @override
   void dispose() {
+    _detachAnchorDelegate(widget.controller);
+    widget.controller.removeListener(_anchorReplacer.onControllerValueChanged);
     widget.controller.removeListener(_scheduleDocumentAnalysis);
     widget.controller.removeListener(_onSelectionChanged);
+    _focusNode.removeListener(_anchorReplacer.onFocusChanged);
+    _anchorReplacer.dispose();
     _editorScrollController.removeListener(_onEditorScroll);
     _internalScrollController?.dispose();
     _focusNode.dispose();
@@ -1780,7 +2246,10 @@ class _MarkdownPlusEditorState extends State<MarkdownPlusEditor>
         showReplaceOption: hasSelection,
       ),
     );
-    if (!mounted || result == null || !result.replaceSelection || !hasSelection) {
+    if (!mounted ||
+        result == null ||
+        !result.replaceSelection ||
+        !hasSelection) {
       return;
     }
     final text = widget.controller.text;

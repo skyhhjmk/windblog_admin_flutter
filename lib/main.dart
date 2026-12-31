@@ -61,6 +61,7 @@ part 'components/media_detail_dialog.dart';
 part 'components/markdown_protocol.dart';
 part 'components/article_preview_style.dart';
 part 'components/article_reference_picker.dart';
+part 'components/taxonomy_multi_picker.dart';
 part 'components/text_template_components.dart';
 part 'components/markdown_plus_editor.dart';
 part 'pages/user_management_page.dart';
